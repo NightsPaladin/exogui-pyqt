@@ -1,7 +1,7 @@
 # The Collection Model
 
 The **`Collection`** ABC (`core/collections/base.py`) is the single place where
-the seven eXo collections express their differences. It exists so that
+the six eXo collections express their differences. It exists so that
 `GameLibrary` and `Launcher` can be written **once** against a uniform
 interface, with each collection overriding only the hooks that actually differ.
 
@@ -24,7 +24,7 @@ Every `Collection` subclass:
    define to `self.config` — so callers can use `collection.game_data_subdir`
    interchangeably with `collection.config.game_data_subdir`.
 
-The seven instances are created in `core/collections/registry.py` and exposed as
+The six instances are created in `core/collections/registry.py` and exposed as
 `ALL_PROJECTS`, `get_project(id)`, and `detect_project(root)`. Module-level
 compat constants (`EXODOS`, `EXOWIN3X`, …) in `core/project.py` re-export these
 instances.
@@ -80,13 +80,11 @@ layers."
 | **eXoDOS** | `exodos.py` | ✅ | `DOSBoxMixin` — DOSBox argv builder. The reference collection. |
 | **eXoWin3x** | `exowin3x.py` | ✅ | `DOSBoxMixin` — reuses the DOSBox builder. |
 | **eXoScummVM** | `exoscummvm.py` | ✅ | Own `build_launch_argv`; `scummvm_variants()` for multi-platform games. |
-| **eXoWin9x** | `exowin9x.py` | ❌ | Falls back to `launch_helper.sh`; `is_lite_file` override (non-standard layout). |
 | **eXoAppleIIGS** | `exoappleiigs.py` | ✅ | Own `build_launch_argv` (openMSX / Basilisk). |
 | **eXoDREAMM** | `exodreamm.py` | ✅ | Own `build_launch_argv`; `dreamm_variants()`; `is_lite_file` override. |
 | **eXoIF** | `exoif.py` | ✅ | Own `build_launch_argv` — platform subdir → interpreter dispatch. |
 
-Six of the seven launch natively in Python; only **eXoWin9x** uses the
-shell-helper fallback.
+All six launch natively in Python.
 
 ---
 

@@ -92,7 +92,7 @@ which `Launcher` re-exports so the GUI connects to a single object.
 
 ## The `Collection` abstraction
 
-Each of the seven eXo collections is a **`Collection`** subclass
+Each of the six eXo collections is a **`Collection`** subclass
 (`core/collections/`). A `Collection` embeds a frozen **`ProjectConfig`**
 (the path layout for that collection) and overrides **behavior hooks** for the
 places the collections differ:
@@ -106,7 +106,7 @@ places the collections differ:
 `Collection | ProjectConfig | None` into a `Collection` (defaulting to
 eXoDOS). This is the single choke point that lets `GameLibrary` and `Launcher`
 treat every project uniformly. The registry
-(`core/collections/registry.py`) instantiates the seven collections and exposes
+(`core/collections/registry.py`) instantiates the six collections and exposes
 `ALL_PROJECTS`, `get_project(id)`, and `detect_project(root)`.
 
 See [collections.md](collections.md) for the hook reference and the behavior of

@@ -59,7 +59,7 @@ Launcher.launch(game, variant, launch_variant)
   │     ├─ argv is None → emit launch_error; return False
   │     └─ NativeLaunchTask(game.id, argv, cwd, launch_signals, emulators) → pool.start
   │
-  └─ collection.can_native_launch == False  (eXoWin9x)
+  └─ collection.can_native_launch == False  (no built-in collection today)
         ├─ gamedir, gamename = _find_gamedir_and_name(game)
         ├─ helper = <root>/eXo/util/launch_helper.sh   (error if missing)
         └─ LaunchTask(game.id, helper, gamedir, gamename, launch_signals, emulators) → pool.start

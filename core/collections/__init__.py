@@ -1,4 +1,4 @@
-"""core.collections — Collection ABC + the 7 built-in eXo collections.
+"""core.collections — Collection ABC + the 6 built-in eXo collections.
 
 See docs/refactor-collections-abc/ for the design rationale.
 """
@@ -12,7 +12,6 @@ from .registry import (
     EXOIF,
     EXOSCUMMVM,
     EXOWIN3X,
-    EXOWIN9X,
     detect_project,
     get_project,
 )
@@ -25,7 +24,6 @@ __all__ = [
     "EXODOS",
     "EXOWIN3X",
     "EXOSCUMMVM",
-    "EXOWIN9X",
     "EXOAPPLEIIGS",
     "EXODREAMM",
     "EXOIF",

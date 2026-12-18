@@ -13,7 +13,6 @@ A Python/PyQt6 GUI launcher for the full suite of [eXo](https://www.retro-exo.co
 | **eXoDOS** | MS-DOS |
 | **eXoWin3x** | Windows 3.x |
 | **eXoScummVM** | ScummVM adventure games |
-| **eXoWin9x** | Windows 9x |
 | **eXoAppleIIGS** | Apple IIgs |
 | **eXoDREAMM** | LucasArts classics via DREAMM |
 | **eXoIF** | Interactive Fiction |
@@ -24,7 +23,7 @@ Primarily developed and tested on **macOS**, against the real eXo collections. L
 
 ## Features
 
-- **Multi-collection support** — all seven eXo collections, each with independent settings
+- **Multi-collection support** — all six eXo collections, each with independent settings
 - **Browse 7,000+ games** with instant search and multi-filter support
 - **Three view modes** — List, Grid (box-art thumbnails), and Table
 - **Game detail panel** — box art, description, media gallery, music, videos, documents
@@ -56,7 +55,7 @@ This README is the user guide. For an internal view of how the app works, see th
 
 - Python 3.10 or newer
 - PyQt6 (`pip install PyQt6`)
-- One or more [eXo collections](https://www.retro-exo.com/) (eXoDOS, eXoWin3x, eXoScummVM, eXoWin9x, eXoAppleIIGS, eXoDREAMM, eXoIF)
+- One or more [eXo collections](https://www.retro-exo.com/) (eXoDOS, eXoWin3x, eXoScummVM, eXoAppleIIGS, eXoDREAMM, eXoIF)
 - The appropriate emulator(s) installed for your collections (dosbox-staging, dosbox-x, scummvm, etc.)
 - **aria2c** *(optional — required for Lite mode torrent downloads)*
 
@@ -191,7 +190,7 @@ exogui-pyqt/
 ├── main.py              Entry point
 ├── docs/                Technical documentation (see docs/README.md)
 ├── core/
-│   ├── project.py       ProjectConfig dataclass; built-in configs for all seven eXo collections
+│   ├── project.py       ProjectConfig dataclass; built-in configs for all six eXo collections
 │   ├── game_library.py  XML parser and game model (GameLibrary, Game)
 │   ├── as_collection.py Normalizes Collection | ProjectConfig | None → Collection
 │   ├── collections/     Collection ABC + per-collection behavior (registry, _dosbox, …)
@@ -245,8 +244,8 @@ You can override the emulator command names in **File → Settings**.
 **This application is mostly AI-generated code, reviewed and tested by a human.**
 
 - An AI wrote the bulk of the codebase. A human reviewed it and ran it against
-  the real eXo collections (eXoDOS, eXoWin3x, eXoScummVM, eXoWin9x,
-  eXoAppleIIGS, eXoDREAMM, eXoIF).
+  the real eXo collections (eXoDOS, eXoWin3x, eXoScummVM, eXoAppleIIGS,
+  eXoDREAMM, eXoIF).
 - That testing happened primarily on **macOS**. Linux received minimal
   attention; Windows received none. Because the app is built on Python and
   PyQt6, it *should* work on both — an expectation, not a promise.

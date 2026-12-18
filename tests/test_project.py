@@ -14,7 +14,6 @@ from core.project import (
     EXOIF,
     EXOSCUMMVM,
     EXOWIN3X,
-    EXOWIN9X,
     ProjectConfig,
     detect_project,
     get_project,
@@ -124,12 +123,6 @@ class TestProjectConfigFields:
         assert EXOSCUMMVM.platform_tag == "ScummVM"
         assert EXOSCUMMVM.video_subdir == ""
 
-    def test_exowin9x_fields(self):
-        assert EXOWIN9X.id == "exowin9x"
-        assert EXOWIN9X.display_name == "eXoWin9x"
-        assert EXOWIN9X.platform_tag == "Windows 9x"
-        assert EXOWIN9X.default_emulator == "wine"
-
     def test_exoappleiigs_fields(self):
         assert EXOAPPLEIIGS.id == "exoappleiigs"
         assert EXOAPPLEIIGS.display_name == "eXoAppleIIGS"
@@ -180,9 +173,6 @@ class TestGetProject:
     def test_get_exoscummvm(self):
         assert get_project("exoscummvm") is EXOSCUMMVM
 
-    def test_get_exowin9x(self):
-        assert get_project("exowin9x") is EXOWIN9X
-
     def test_get_exoappleiigs(self):
         assert get_project("exoappleiigs") is EXOAPPLEIIGS
 
@@ -200,7 +190,7 @@ class TestAllProjects:
     """Tests for ALL_PROJECTS list completeness."""
 
     def test_all_projects_count(self):
-        assert len(ALL_PROJECTS) == 7
+        assert len(ALL_PROJECTS) == 6
 
     def test_all_projects_unique_ids(self):
         ids = [p.id for p in ALL_PROJECTS]

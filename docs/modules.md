@@ -24,7 +24,7 @@ deepest subsystems.
 
 | File | Role |
 |------|------|
-| `core/project.py` | **`ProjectConfig`** — frozen dataclass describing one collection's on-disk layout: `id`, `display_name`, `xml_variants`, `image_subdir`, `game_data_subdir`, `scripts_subdir`, `torrent_name`, `gamedata_content_subdir`, etc., plus path helpers (`abs_game_data`, `abs_scripts`, `xml_path`, `aria_index_path`, `torrent_path`). Defines the seven internal config constants and exposes PEP 562 module-level compat shims that re-export the `Collection` instances. |
+| `core/project.py` | **`ProjectConfig`** — frozen dataclass describing one collection's on-disk layout: `id`, `display_name`, `xml_variants`, `image_subdir`, `game_data_subdir`, `scripts_subdir`, `torrent_name`, `gamedata_content_subdir`, etc., plus path helpers (`abs_game_data`, `abs_scripts`, `xml_path`, `aria_index_path`, `torrent_path`). Defines the six internal config constants and exposes PEP 562 module-level compat shims that re-export the `Collection` instances. |
 | `core/game_library.py` | **`GameLibrary`** and **`Game`** — the in-memory model. `load()` parses the XML catalog into `Game` objects and delegates the collection-specific quirks to the `Collection`. Also defines `Extra` (a media/document/audio/video item) and `LaunchVariant` re-exports. Resolves `game_dir`, `gamename`, `installed`, `image_paths`, `extras`, availability notes. |
 | `core/as_collection.py` | `as_collection(config)` — normalizes `Collection | ProjectConfig | None` → `Collection` (default eXoDOS). The single choke point that lets the library and launcher treat every project uniformly. |
 
@@ -33,13 +33,12 @@ deepest subsystems.
 | File | Role |
 |------|------|
 | `core/collections/base.py` | **`Collection`** ABC + `LaunchVariant` dataclass + shared regexes/parsers (exception.bsh variant menu, macOS emulator map). Default implementations of every behavior hook; `__getattr__` proxies missing attributes to `self.config`. |
-| `core/collections/registry.py` | Instantiates the seven collections; exposes `ALL_PROJECTS`, `get_project(id)`, `detect_project(root)`. |
+| `core/collections/registry.py` | Instantiates the six collections; exposes `ALL_PROJECTS`, `get_project(id)`, `detect_project(root)`. |
 | `core/collections/_dosbox.py` | **`DOSBoxMixin`** — shared `build_launch_argv` for DOSBox-based collections (eXoDOS, eXoWin3x): resolves `!dos/<game_dir>`, routes ScummVM-engine variants, builds the `dosbox-staging -conf … -nomenu -noconsole` argv, applies MT-32 override. |
 | `core/collections/_shared.py` | Shared launch helpers (e.g. `_map_to_macos`). |
 | `core/collections/exodos.py` | **`eXoDOS`** — `DOSBoxMixin` + `Collection`; `can_native_launch = True`. |
 | `core/collections/exowin3x.py` | **`eXoWin3x`** — Windows 3.x; reuses the DOSBox path. |
 | `core/collections/exoscummvm.py` | **`eXoScummVM`** — ScummVM games; `scummvm_variants()` for multi-platform games. |
-| `core/collections/exowin9x.py` | **`eXoWin9x`** — Windows 9x; `is_lite_file` override. |
 | `core/collections/exoappleiigs.py` | **`eXoAppleIIGS`** — Apple IIgs (openMSX/Basilisk). |
 | `core/collections/exodreamm.py` | **`eXoDREAMM`** — LucasArts via DREAMM; `dreamm_variants()`. |
 | `core/collections/exoif.py` | **`eXoIF`** — Interactive Fiction; `can_native_launch = True`, platform subdir → interpreter dispatch (glulxe/frotz/gargoyle/qtads/dosbox-staging). |
