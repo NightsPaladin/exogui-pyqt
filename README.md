@@ -3,6 +3,9 @@
 > **Unofficial** — This is a personal project and is not affiliated with, endorsed by,
 > or supported by the eXoDOS project or the retro-exo.com team.
 
+> **AI-generated — use at your own risk.** Most of this code was written by AI,
+> then reviewed and tested by a human. See [Disclaimer](#disclaimer).
+
 A Python/PyQt6 GUI launcher for the full suite of [eXo](https://www.retro-exo.com/) retro game collections:
 
 | Collection | Platform |
@@ -15,7 +18,7 @@ A Python/PyQt6 GUI launcher for the full suite of [eXo](https://www.retro-exo.co
 | **eXoDREAMM** | LucasArts classics via DREAMM |
 | **eXoIF** | Interactive Fiction |
 
-Primarily developed and tested on **macOS**. Linux is supported but has received only minimal testing — bug reports welcome.
+Primarily developed and tested on **macOS**, against the real eXo collections. Linux is supported but has received only minimal testing; Windows has not been tested at all. The app is built on Python and PyQt6, both cross-platform, so it should run on Linux and Windows — but that has not been verified. Bug reports welcome.
 
 ---
 
@@ -234,6 +237,22 @@ eXoGUI expects the following to be available on your `$PATH`:
 | aria2c *(Lite mode)* | `aria2c` | `brew install aria2c` |
 
 You can override the emulator command names in **File → Settings**.
+
+---
+
+## Disclaimer
+
+**This application is mostly AI-generated code, reviewed and tested by a human.**
+
+- An AI wrote the bulk of the codebase. A human reviewed it and ran it against
+  the real eXo collections (eXoDOS, eXoWin3x, eXoScummVM, eXoWin9x,
+  eXoAppleIIGS, eXoDREAMM, eXoIF).
+- That testing happened primarily on **macOS**. Linux received minimal
+  attention; Windows received none. Because the app is built on Python and
+  PyQt6, it *should* work on both — an expectation, not a promise.
+- There is **no warranty** (see the MIT License below). The app edits game
+  configuration and launches emulators against your collection: keep backups
+  of anything you cannot afford to lose, and **use it at your own risk**.
 
 ---
 
