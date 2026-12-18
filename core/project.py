@@ -2,7 +2,7 @@
 project.py — ProjectConfig dataclass describing an eXo collection's path
 conventions, XML structure, and emulator defaults.
 
-This module holds only the path-layout dataclass and the seven built-in
+This module holds only the path-layout dataclass and the six built-in
 config instances (``_EXODOS_CONFIG`` … ``_EXOIF_CONFIG``).  Per-collection
 behavior (emulator-map loading, XML parsing quirks, launch-argv building,
 Lite file selection) lives in :mod:`core.collections` — see
@@ -13,9 +13,7 @@ core.collections.Collection subclass) and pass it to GameLibrary / Launcher
 at construction time.
 
 Note: All values have been verified against torrent metadata downloads.
-eXoWin9x music_subdir, video_subdir, and xml path are strongly inferred
-from image subdir naming (Images/Windows 9x confirmed); ScummVM platform
-tag inferred from confirmed image/music/xml dir names.
+ScummVM platform tag inferred from confirmed image/music/xml dir names.
 """
 
 from __future__ import annotations
@@ -176,25 +174,6 @@ _EXOSCUMMVM_CONFIG = ProjectConfig(
     torrent_name="eXoScummVM.torrent",
 )
 
-_EXOWIN9X_CONFIG = ProjectConfig(
-    id="exowin9x",
-    display_name="eXoWin9x",
-    platform_tag="Windows 9x",
-    xml_variants={
-        "auto":   "xml/all/Windows 9x.xml",
-        "all":    "xml/all/Windows 9x.xml",
-        "family": "xml/family/Windows 9x.xml",
-    },
-    image_subdir="Images/Windows 9x",
-    music_subdir="Music/Windows 9x",
-    video_subdir="Videos/Windows 9x",
-    game_data_subdir="eXo/eXoWin9x",
-    scripts_subdir="eXo/eXoWin9x/!win9x",
-    default_emulator="wine",
-    detect_marker="eXo/eXoWin9x",
-    torrent_name="eXoWin9x.torrent",
-)
-
 _EXOAPPLEIIGS_CONFIG = ProjectConfig(
     id="exoappleiigs",
     display_name="eXoAppleIIGS",
@@ -264,7 +243,6 @@ _COLLECTION_NAMES = frozenset({
     "EXOIF",
     "EXOSCUMMVM",
     "EXOWIN3X",
-    "EXOWIN9X",
     "detect_project",
     "get_project",
 })

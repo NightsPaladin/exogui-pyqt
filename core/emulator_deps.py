@@ -58,7 +58,7 @@ def check_emulator(spec: EmulatorSpec) -> str | None:
 
 
 # ---------------------------------------------------------------------------
-# Emulator specs — all supported collections (eXoWin9x excluded for now)
+# Emulator specs — all supported collections
 # ---------------------------------------------------------------------------
 
 ALL_EMULATOR_SPECS: list[EmulatorSpec] = [

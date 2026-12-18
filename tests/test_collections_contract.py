@@ -203,7 +203,6 @@ class TestCanNativeLaunchConsistency:
         ("exodreamm", True),
         ("exoappleiigs", True),
         ("exoif", True),
-        ("exowin9x", False),
     ])
     def test_can_native_launch_values(self, collection_id, expected):
         """Pins the native-launch matrix so a regression (e.g., a collection

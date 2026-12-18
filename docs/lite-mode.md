@@ -25,8 +25,8 @@ delegates each file to the collection's `is_lite_file(parts)` hook:
 - The **default** rule is `default_is_lite(parts)` — a shared, parameterized
   rule that keeps the catalog/metadata/images/scripts/util files and excludes
   the per-game ZIPs and media packs.
-- Collections with a non-standard layout (**eXoWin9x**, **eXoDREAMM**,
-  **eXoIF**) override `is_lite_file` with a derived exclusion list built from
+- Collections with a non-standard layout (**eXoDREAMM**, **eXoIF**)
+  override `is_lite_file` with a derived exclusion list built from
   their real torrents (no sidecar manifests).
 
 `TorrentInfo` also provides:

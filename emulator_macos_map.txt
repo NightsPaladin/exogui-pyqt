@@ -92,8 +92,3 @@ qtads                                                                       = qt
 .\emulators\gargoyle\gargoyle.exe                                           = gargoyle
 gargoyle.exe                                                                = gargoyle
 gargoyle                                                                    = gargoyle
-
-# ── eXoWin9x — Windows 9x emulation ────────────────────────────────────────
-# No direct macOS native equivalent.  CrossOver (commercial Wine) or a
-# Windows 9x VM (VirtualBox / Parallels) is required.
-wine                                                                        = unavailable

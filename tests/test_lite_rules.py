@@ -19,7 +19,6 @@ from core.collections import (
     EXOIF,
     EXOSCUMMVM,
     EXOWIN3X,
-    EXOWIN9X,
 )
 from core.torrent import TorrentFile, TorrentInfo, default_is_lite, parse
 
@@ -81,18 +80,6 @@ REPRESENTATIVE_CASES = [
     (EXOAPPLEIIGS, ["eXo", "eXoAppleIIGS", "Game (1985).zip"], False),
     (EXOAPPLEIIGS, ["eXoAppleIIGS Manual.pdf"],             True),
     (EXOAPPLEIIGS, ["Setup eXoAppleIIGS.bat"],              False),
-
-    # ── eXoWin9x ──
-    (EXOWIN9X,    ["Content", "XOWin9xMetadata.zip"],       True),
-    (EXOWIN9X,    ["Content", "!Win9Xmetadata.zip"],        True),
-    (EXOWIN9X,    ["Content", "LaunchBox.zip"],             False),
-    (EXOWIN9X,    ["eXo", "util", "utilWin9x.zip"],         True),
-    (EXOWIN9X,    ["eXo", "util", "unzip.exe"],             False),
-    (EXOWIN9X,    ["eXo", "eXoWin9x", "Game (1995).zip"],   False),
-    (EXOWIN9X,    ["eXoWin9x 1994-1996 ReadMe.txt"],        True),
-    (EXOWIN9X,    ["eXoWin9x 1994-1996 Manual.pdf"],        True),
-    (EXOWIN9X,    ["Setup eXoWin9x.bat"],                   False),
-    (EXOWIN9X,    ["eXoMerge.bat"],                         False),
 
     # ── eXoDREAMM ──
     (EXODREAMM,   ["Content", "XODREAMMMetadata.zip"],      True),
@@ -223,27 +210,6 @@ class TestSelectLiteWithRealTorrents:
         # Lite: IFMagazines(1), !IFmetadata(4), IFBooks(5), ReadMe(6),
         #       IFSoundtracks(7), XOIFMetadata(9), utilIF(11)
         assert set(lite) == {1, 4, 5, 6, 7, 9, 11}
-
-    def test_exowin9x_select_lite(self):
-        info = _parse_or_embed(
-            "eXoWin9x",
-            [
-                ("Content/!Win9Xmetadata.zip", 8_390_235_386),
-                ("eXoWin9x 1994-1996 Manual.pdf", 27_090_262),
-                ("eXoWin9x 1994-1996 ReadMe.txt", 30_414),
-                ("Setup eXoWin9x.bat", 23_895),
-                ("eXoMerge.bat", 3_523),
-                ("Content/LaunchBox.zip", 797_771_765),
-                ("Content/XOWin9xMetadata.zip", 4_589_061_615),
-                ("eXo/util/unzip.exe", 242_688),
-                ("eXo/util/utilWin9x.zip", 2_539_697_937),
-                ("eXo/eXoWin9x/Game (1995).zip", 5_000_000),
-            ],
-        )
-        lite = info.select_lite(EXOWIN9X)
-        # Lite: !Win9Xmetadata(1), Manual.pdf(2), ReadMe.txt(3),
-        #       XOWin9xMetadata(7), utilWin9x(9)
-        assert set(lite) == {1, 2, 3, 7, 9}
 
     def test_lite_size_with_collection(self):
         info = TorrentInfo(name="test", files=[
