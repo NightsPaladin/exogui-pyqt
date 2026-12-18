@@ -11,7 +11,6 @@ import os
 import shutil
 import sys
 from dataclasses import dataclass, field
-from typing import Optional
 
 
 @dataclass
@@ -41,7 +40,7 @@ def _brew_augmented_path() -> str:
     return os.pathsep.join(parts)
 
 
-def check_emulator(spec: EmulatorSpec) -> Optional[str]:
+def check_emulator(spec: EmulatorSpec) -> str | None:
     """Return the resolved path or command string if the emulator is found, else None."""
     search_path = _brew_augmented_path()
 
@@ -66,7 +65,7 @@ ALL_EMULATOR_SPECS: list[EmulatorSpec] = [
     EmulatorSpec(
         name="dosbox-staging",
         display_name="DOSBox Staging",
-        projects=["exodos", "exowin3x", "exodemoscene"],
+        projects=["exodos", "exowin3x"],
         check_commands=["dosbox-staging"],
         check_app_paths=["/Applications/DOSBox-Staging.app"],
         brew_formula="dosbox-staging",
@@ -105,11 +104,14 @@ ALL_EMULATOR_SPECS: list[EmulatorSpec] = [
         projects=["exodreamm"],
         check_commands=["dreamm"],
         check_app_paths=[
+            "/Applications/dreamm.app",
             "/Applications/DREAMM.app",
+            "~/Applications/dreamm.app",
             "~/Applications/DREAMM.app",
         ],
         download_url="https://dreamm.aarongiles.com/",
-        notes="LucasArts-specific emulator required for eXoDREAMM. Not available via Homebrew.",
+        notes="LucasArts-specific emulator required for eXoDREAMM. Not available via Homebrew. "
+              "On macOS the native dreamm.app is used — DREAMM is a native port, never wine/.exe.",
     ),
     EmulatorSpec(
         name="kegs",
@@ -145,24 +147,28 @@ ALL_EMULATOR_SPECS: list[EmulatorSpec] = [
         notes="Used by ~17% of eXoAppleIIGS titles as a secondary Apple IIGS emulator.",
     ),
     EmulatorSpec(
-        name="martypc",
-        display_name="MartyPC",
-        projects=["exodemoscene"],
-        check_commands=["martypc"],
-        check_app_paths=[
-            "/Applications/martypc.app",
-            "~/Applications/martypc.app",
-        ],
-        download_url="https://github.com/dbalsom/martypc/releases",
-        notes="Cycle-accurate 8088 PC emulator used by some eXoDemoScene productions.",
-    ),
-    EmulatorSpec(
         name="frotz",
         display_name="Frotz",
         projects=["exoif"],
         check_commands=["frotz"],
         brew_formula="frotz",
         notes="Z-Machine interpreter; primary engine for eXoIF text adventures.",
+    ),
+    EmulatorSpec(
+        name="glulxe",
+        display_name="Glulxe",
+        projects=["exoif"],
+        check_commands=["glulxe"],
+        brew_formula="glulxe",
+        notes="Glulx virtual machine for eXoIF; runs .ulb/.blb stories.",
+    ),
+    EmulatorSpec(
+        name="qtads",
+        display_name="QTads",
+        projects=["exoif"],
+        check_commands=["qtads"],
+        brew_formula="qtads",
+        notes="TADS interpreter for eXoIF; runs .g (Glk-based TADS) stories.",
     ),
     EmulatorSpec(
         name="gargoyle",
@@ -181,9 +187,15 @@ ALL_EMULATOR_SPECS: list[EmulatorSpec] = [
 _BY_NAME: dict[str, EmulatorSpec] = {s.name: s for s in ALL_EMULATOR_SPECS}
 
 
-def get_spec(name: str) -> Optional[EmulatorSpec]:
+def get_spec(name: str) -> EmulatorSpec | None:
     """Return the EmulatorSpec for *name*, or None if unknown."""
     return _BY_NAME.get(name)
+
+
+def is_emulator_available(name: str) -> bool:
+    """True if an emulator named *name* is installed on this host (shutil.which / app path)."""
+    spec = _BY_NAME.get(name)
+    return spec is not None and check_emulator(spec) is not None
 
 
 def specs_for_projects(project_ids: set[str]) -> list[EmulatorSpec]:
@@ -207,7 +219,7 @@ class EmulatorGroup:
 
 EMULATOR_GROUPS: list[EmulatorGroup] = [
     EmulatorGroup(
-        label="eXoDOS · eXoWin3x · eXoDemoScene",
+        label="eXoDOS · eXoWin3x",
         spec_names=["dosbox-staging", "dosbox-x", "86box"],
     ),
     EmulatorGroup(
@@ -223,11 +235,7 @@ EMULATOR_GROUPS: list[EmulatorGroup] = [
         spec_names=["kegs", "gsplus", "mame"],
     ),
     EmulatorGroup(
-        label="eXoDemoScene",
-        spec_names=["martypc"],
-    ),
-    EmulatorGroup(
         label="eXoIF",
-        spec_names=["frotz", "gargoyle"],
+        spec_names=["frotz", "glulxe", "qtads", "gargoyle"],
     ),
 ]

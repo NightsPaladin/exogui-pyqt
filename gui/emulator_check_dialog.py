@@ -14,19 +14,28 @@ import subprocess
 import sys
 from typing import Optional
 
-from PyQt6.QtCore import QObject, QRunnable, QThreadPool, Qt, pyqtSignal, pyqtSlot
+from PyQt6.QtCore import QObject, QRunnable, Qt, QThreadPool, QUrl, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import (
-    QDialog, QDialogButtonBox, QFrame, QHBoxLayout, QLabel,
-    QPushButton, QScrollArea, QSizePolicy, QTextEdit, QVBoxLayout, QWidget,
+    QDialog,
+    QDialogButtonBox,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QTextEdit,
+    QVBoxLayout,
+    QWidget,
 )
-from PyQt6.QtCore import QUrl
 
 from core.emulator_deps import (
-    EMULATOR_GROUPS, EmulatorSpec, check_emulator,
+    EMULATOR_GROUPS,
+    EmulatorSpec,
+    check_emulator,
 )
 from core.project import ALL_PROJECTS
-
 
 _PROJ_NAMES: dict[str, str] = {p.id: p.display_name for p in ALL_PROJECTS}
 
@@ -216,7 +225,7 @@ class EmulatorCheckDialog(QDialog):
         self._brew_sigs.finished.connect(self._on_brew_finished)
 
         self._rows: dict[str, _Row] = {}
-        self._installing: Optional[EmulatorSpec] = None
+        self._installing: EmulatorSpec | None = None
 
         self._build_ui()
 

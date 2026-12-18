@@ -6,9 +6,14 @@ Produces a QIcon at multiple resolutions without requiring any external image fi
 
 from __future__ import annotations
 
-from PyQt6.QtCore import Qt, QRect, QRectF
+from PyQt6.QtCore import QRect, QRectF, Qt
 from PyQt6.QtGui import (
-    QColor, QFont, QIcon, QLinearGradient, QPainter, QPixmap,
+    QColor,
+    QFont,
+    QIcon,
+    QLinearGradient,
+    QPainter,
+    QPixmap,
 )
 
 

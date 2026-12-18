@@ -12,11 +12,17 @@ from __future__ import annotations
 
 import hashlib
 
-from PyQt6.QtCore import Qt, QRegularExpression, QSettings
+from PyQt6.QtCore import QRegularExpression, QSettings, Qt
 from PyQt6.QtGui import QRegularExpressionValidator
 from PyQt6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
-    QDialogButtonBox, QMessageBox, QWidget,
+    QDialog,
+    QDialogButtonBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QVBoxLayout,
+    QWidget,
 )
 
 _PIN_HASH_KEY   = "parental_control/pin_hash"
@@ -41,7 +47,7 @@ def clear_pin(settings: QSettings) -> None:
 
 
 def verify_pin(settings: QSettings, pin: str) -> bool:
-    stored = settings.value(_PIN_HASH_KEY, "")
+    stored: str = settings.value(_PIN_HASH_KEY, "")
     if not stored:
         return True
     return hashlib.sha256(pin.encode()).hexdigest() == stored

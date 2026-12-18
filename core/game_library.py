@@ -11,6 +11,7 @@ Resolves:
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import pickle
@@ -18,10 +19,23 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 from collections import defaultdict
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from functools import lru_cache
-from typing import Optional
+from typing import TYPE_CHECKING
+
+from core import aria_index as _aria_index
+from core.debug import dbg
+from core.project import ProjectConfig
+from core.search_index import SearchIndex
+
+if TYPE_CHECKING:  # base imports game_library; runtime import would be circular
+    from core.collections.base import Collection
+
+
+class LoadAbortedError(Exception):
+    """Raised from GameLibrary.load() when should_stop() turns true (app quit)."""
 
 # ── pre-compiled patterns (avoid per-call re-cache lookups) ──────────────────
 
@@ -70,14 +84,10 @@ _RE_VARIANT_CONF    = re.compile(r'/(dosbox[^"\'\\/ ]*\.conf)(?:["\' \\]|$)', re
 _RE_VARIANT_SCUMMVM_PATH = re.compile(r'-p\./([^\s]+)')
 _RE_LINUX_CONF      = re.compile(r'_linux(\.conf)$', re.IGNORECASE)
 
-from core.project import ProjectConfig, EXODOS
-from core import aria_index as _aria_index
-from core.debug import dbg
-
 
 # ── helpers ──────────────────────────────────────────────────────────────────
 
-def _text(element, tag: str, default: str = "") -> str:
+def _text(element: ET.Element, tag: str, default: str = "") -> str:
     node = element.find(tag)
     if node is not None and node.text:
         return node.text.strip()
@@ -87,7 +97,7 @@ def _text(element, tag: str, default: str = "") -> str:
 def _iter_text_lines(path: str, *, encoding: str = "utf-8", errors: str = "replace") -> list[str]:
     """Return text lines from an optional collection file, or ``[]`` on I/O failure."""
     try:
-        with open(path, "r", encoding=encoding, errors=errors) as fh:
+        with open(path, encoding=encoding, errors=errors) as fh:
             return fh.readlines()
     except OSError:
         return []
@@ -146,6 +156,9 @@ def _normalize_article_segment(segment: str) -> str:
     return segment
 
 
+# NOTE: maxsize=262144 per function. Each entry stores a ~100-byte string.
+# Total ~78MB worst case across all three functions. Acceptable for typical
+# collections (<10k games). Re-evaluate if memory usage becomes an issue.
 @lru_cache(maxsize=262144)
 def _normalize_media_common(value: str) -> str:
     """
@@ -227,6 +240,8 @@ IMAGE_TYPES = {
     "arcade_controls_information": "Arcade - Controls Information",
     "arcade_marquee": "Arcade - Marquee",
     "arcade_circuit_board": "Arcade - Circuit Board",
+    "icon": "Icon",
+    "poster": "Poster",
 }
 
 IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".gif")
@@ -271,6 +286,8 @@ _COVER_IMAGE_TYPES = (
     "arcade_control_panel",
     "arcade_controls_information",
     "arcade_circuit_board",
+    "poster",
+    "icon",
 )
 _SCREENSHOT_IMAGE_TYPES = (
     "screenshot",
@@ -306,7 +323,7 @@ _MACOS_MAP_PATH       = os.path.join(_APP_DIR, "emulator_macos_map.txt")
 # Bump _CACHE_VERSION whenever the Game dataclass or resolution logic changes
 # in a way that makes old cache files incompatible.
 # Cache lives inside the app directory so nothing is written to ~/.cache.
-_CACHE_VERSION = 9
+_CACHE_VERSION = 13
 _CACHE_BASE    = os.path.join(_APP_DIR, ".cache", "library")
 
 
@@ -353,7 +370,7 @@ def _load_emu_display_map() -> dict[str, str]:
     return result
 
 
-def emulator_display_name(raw: str) -> str:
+def emulator_display_name(raw: str | None) -> str:
     """
     Return a short human-readable emulator label for *raw*.
 
@@ -452,15 +469,20 @@ class Game:
     # resolved at library load time
     game_dir: str = ""          # short folder name, e.g. "$100000P"
     gamename: str = ""          # launch-script stem, e.g. "Dune 2 - … (1992)"
-    emulator: str = ""          # raw emulator command (platform-specific)
+    emulator: str | None = ""   # raw emulator command (platform-specific); None when not in any map
     installed: bool = False
     zip_present: bool = True    # False when ZIP is absent (Lite mode)
     download_size_str: str = "" # non-empty when zip_present=False and game is in torrent index
     launch_stem: str = ""       # XML ApplicationPath basename without extension
     image_paths: dict = field(default_factory=dict)   # type→abs_path
-    compat_note: str = ""       # non-empty → game has limited/no macOS support
+    compat_note: str = ""       # non-empty → game runs but with degraded macOS support
+    no_emulator_note: str = ""  # non-empty → no runnable emulator on this host; do not offer download/play
     extras: list = field(default_factory=list)        # list[Extra]
     launch_variants: list = field(default_factory=list)  # list[LaunchVariant]
+    manual_path: str = ""       # raw XML <ManualPath>, backslash-normalized
+    manual_abs_path: str = ""   # absolute path when the file exists on disk
+    wikipedia_url: str = ""     # raw XML <WikipediaURL>
+    release_type: str = ""      # raw XML <ReleaseType> e.g. "Retail", "Demo"
 
     @property
     def emulator_display(self) -> str:
@@ -533,7 +555,7 @@ def _parse_exception_variants(content: str) -> list:
         end = label_positions[i + 1].start() if i + 1 < len(label_positions) else len(content)
         sections[label] = content[start:end]
 
-    def _parse_section(section_content: str, depth: int = 0) -> "LaunchVariant | None":
+    def _parse_section(section_content: str, depth: int = 0) -> LaunchVariant | None:
         """Extract a LaunchVariant from a label's section content.
 
         *depth* limits recursion when a section contains a nested sub-menu
@@ -629,16 +651,19 @@ class GameLibrary:
     xml_mode : str
         Which XML variant to load.  Available modes depend on the project type;
         ``"auto"`` always works and picks the best available file.
-    config : ProjectConfig, optional
-        Describes the collection's path layout.  Defaults to EXODOS for
+    config : ProjectConfig or Collection, optional
+        Describes the collection's path layout.  Accepts a ProjectConfig or a
+        Collection instance (core/collections/); defaults to eXoDOS for
         backward compatibility.
     """
 
     def __init__(self, root: str, xml_mode: str = "auto",
-                 config: Optional[ProjectConfig] = None):
+                 config: ProjectConfig | Collection | None = None):
         self.root = root
         self.xml_mode = xml_mode
-        self._config = config if config is not None else EXODOS
+        from core.as_collection import as_collection
+        self._collection = as_collection(config)
+        self._config = self._collection.config
 
         self.games: list[Game] = []
         self._by_id: dict[str, Game] = {}
@@ -651,6 +676,7 @@ class GameLibrary:
         self._dos_base   = self._config.abs_scripts(root)
         self._zip_base   = self._config.abs_game_data(root)
         self._aria: dict[str, _aria_index.GameEntry] = {}
+        self._search_index = SearchIndex()
 
     @property
     def config(self) -> ProjectConfig:
@@ -658,7 +684,8 @@ class GameLibrary:
 
     # ── public ────────────────────────────────────────────────────────────────
 
-    def load(self, force_reload: bool = False) -> None:
+    def load(self, force_reload: bool = False,
+             should_stop: Callable[[], bool] | None = None) -> None:
         """
         Parse XML and build the game list. Call once at startup.
 
@@ -669,38 +696,64 @@ class GameLibrary:
         the fast os.scandir path.
 
         Pass force_reload=True (e.g. from the Refresh action) to bypass the cache.
+
+        should_stop is an optional poll (e.g. QThread.isInterruptionRequested);
+        once it returns True the load raises LoadAbortedError at the next stage
+        boundary, so a worker QThread can exit before the app tears it down
+        (destroying a running QThread makes Qt qFatal -> abort()).
         """
+        def stop() -> None:
+            if should_stop is not None and should_stop():
+                raise LoadAbortedError()
+
+        stop()
         if not force_reload and self._try_load_cache():
+            stop()
             self._load_aria_index()
-            self._resolve_installation()
+            stop()
+            self._collection.resolve_installation(self)
+            stop()
+            self._collection.resolve_platform_availability(self)
             return
 
-        # Full load path ────────────────────────────────────────────────────────
-        self._load_emulator_map()
+        # Full load path ───────────────────────────────────────────────────────
+        stop()
+        self._collection.load_emulator_map(self)
+        stop()
         self._load_aria_index()
-
-        # Overlap XML parse (needs emulator map) with image directory walk (pure I/O)
+        stop()
+        # shortcut: submitted parse/index jobs always run to completion before
+        # the next boundary check sees the interruption; upgrade by threading
+        # should_stop into _parse_xml's loop if the XML parse ever gets slow.
         with ThreadPoolExecutor(max_workers=2) as pool:
             xml_f   = pool.submit(self._parse_xml)
             image_f = pool.submit(self._index_image_files)
             xml_f.result()                   # re-raises on parse error
             type_files = image_f.result()
 
-        self._resolve_installation()
-        self._load_exception_variants()
+        stop()
+        self._collection.resolve_installation(self)
+        stop()
+        self._collection.resolve_platform_availability(self)
+        stop()
+        self._collection.load_exception_variants(self)
+        stop()
+        self._resolve_manuals()
+        stop()
         self._resolve_images(type_files)
+        stop()
         self._resolve_extras()
+        stop()
         self._resolve_collection_media()
+        stop()
+        self._rebuild_search_index()
+        stop()
         self._save_cache()
 
     def search(self, query: str) -> list[Game]:
-        """Return games whose title, genre, or developer contains *query* (case-insensitive)."""
-        q = query.lower()
-        return [g for g in self.games
-                if q in g.title.lower()
-                or q in g.genre.lower()
-                or q in g.developer.lower()
-                or q in g.publisher.lower()]
+        """Return games whose title, genre, developer, or publisher contain *query*."""
+        matched_ids = self._search_index.search(query)
+        return [self._by_id[gid] for gid in matched_ids if gid in self._by_id]
 
     def filter_by_genre(self, genre: str) -> list[Game]:
         if not genre:
@@ -733,7 +786,7 @@ class GameLibrary:
                     modes.add(m)
         return sorted(modes)
 
-    def get_by_id(self, game_id: str) -> Optional[Game]:
+    def get_by_id(self, game_id: str) -> Game | None:
         return self._by_id.get(game_id)
 
     # ── disk cache ────────────────────────────────────────────────────────────
@@ -785,6 +838,7 @@ class GameLibrary:
                 return False
             self.games  = data["games"]
             self._by_id = data["by_id"]
+            self._rebuild_search_index()
             return True
         except Exception:
             return False
@@ -802,10 +856,8 @@ class GameLibrary:
             # Evict stale cache files for this project
             for fname in os.listdir(_CACHE_BASE):
                 if fname.startswith(prefix) and fname != os.path.basename(path):
-                    try:
+                    with contextlib.suppress(OSError):
                         os.remove(os.path.join(_CACHE_BASE, fname))
-                    except OSError:
-                        pass
             with open(path, "wb") as fh:
                 pickle.dump(
                     {"version": _CACHE_VERSION, "games": self.games, "by_id": self._by_id},
@@ -815,176 +867,16 @@ class GameLibrary:
         except Exception:
             pass
 
+    def _rebuild_search_index(self) -> None:
+        """Rebuild the search index from self.games (called after cache load or full load)."""
+        self._search_index.clear()
+        for game in self.games:
+            if game.id:
+                self._search_index.add_game(
+                    game.id, game.title, game.genre, game.developer, game.publisher
+                )
+
     # ── private ───────────────────────────────────────────────────────────────
-
-    def _load_exception_variants(self) -> None:
-        """
-        Parse exception.bsh files in the scripts directory and populate
-        game.launch_variants for any games that have them.
-
-        Only runs for collections that use scripts (eXoDOS, eXoWin3x, etc.).
-        Silently skips games whose exception file cannot be parsed.
-        """
-        if not self._dos_base or not os.path.isdir(self._dos_base):
-            return
-        # Build a fast lookup: game_dir.lower() → Game
-        by_dir = {g.game_dir.lower(): g for g in self.games if g.game_dir}
-        for game_dir_name in os.listdir(self._dos_base):
-            key = game_dir_name.lower()
-            if key not in by_dir:
-                continue
-            game = by_dir[key]
-            for exc_name in ("exception.bsh", "exception.msh"):
-                exc_path = os.path.join(self._dos_base, game_dir_name, exc_name)
-                if not os.path.isfile(exc_path):
-                    continue
-                try:
-                    with open(exc_path, errors="replace") as fh:
-                        content = fh.read()
-                except OSError:
-                    break
-                variants = _parse_exception_variants(content)
-                if variants:
-                    game.launch_variants = variants
-                    dbg(f"[{self._config.id}] {game_dir_name}: {len(variants)} launch variant(s)")
-                break  # only process first exception file found per game
-
-    def _load_emulator_map(self) -> None:
-        """
-        Load the platform-appropriate dosbox_*.txt → {lower_title: emulator_command}
-
-        macOS:   eXo/util/dosbox_macos.txt  (bare commands: dosbox-staging, dosbox-x …)
-        Linux:   eXo/util/dosbox_linux.txt  (flatpak invocations)
-        Windows: eXo/util/dosbox.txt        (relative exe paths, e.g. staging0.82.0\\dosbox.exe)
-
-        Entries use the format "Game Title (Year):emulator".
-        The year suffix is stripped so we can match against XML titles.
-
-        Also scans the Linux file on macOS to flag games that require
-        Wine (Windows-only DOSBox variants unavailable on macOS).
-        """
-        if _IS_LINUX:
-            primary_file = "dosbox_linux.txt"
-        elif _IS_WINDOWS:
-            primary_file = "dosbox.txt"
-        else:
-            primary_file = "dosbox_macos.txt"
-        path = os.path.join(self.root, "eXo", "util", primary_file)
-        dbg(f"[{self._config.id}] emulator map: looking for {primary_file} at {path}")
-        if os.path.exists(path):
-            with open(path, "r", errors="replace") as fh:
-                for raw in fh:
-                    line = raw.strip()
-                    if ":" not in line:
-                        continue
-                    title_with_year, _, emulator = line.partition(":")
-                    title = _RE_YEAR_SUFFIX.sub("", title_with_year).strip()
-                    emu = emulator.strip()
-                    self._emulator_map[title.lower()] = emu
-                    self._emulator_map[title_with_year.strip().lower()] = emu
-            dbg(f"[{self._config.id}] emulator map: loaded {len(self._emulator_map)} entries from {primary_file}")
-        else:
-            dbg(f"[{self._config.id}] emulator map: {primary_file} not found")
-
-        # On macOS: supplement _emulator_map from dosbox_linux.txt translated via
-        # emulator_macos_map.txt.  Fills in titles absent from dosbox_macos.txt and
-        # is the sole source when dosbox_macos.txt does not exist at all.
-        # An explicit dosbox_macos.txt entry always wins (checked via `not in` guard).
-        if not _IS_LINUX and not _IS_WINDOWS:
-            linux_path = os.path.join(self.root, "eXo", "util", "dosbox_linux.txt")
-            if os.path.exists(linux_path):
-                with open(linux_path, "r", errors="replace") as fh:
-                    for raw in fh:
-                        line = raw.strip()
-                        if ":" not in line:
-                            continue
-                        title_with_year, _, linux_cmd = line.partition(":")
-                        title = _RE_YEAR_SUFFIX.sub("", title_with_year).strip()
-                        title_key = title.lower()
-                        year_key = title_with_year.strip().lower()
-                        if title_key not in self._emulator_map:
-                            macos_name = _map_linux_cmd_to_macos(linux_cmd.strip())
-                            if macos_name:
-                                self._emulator_map[title_key] = macos_name
-                                self._emulator_map[year_key] = macos_name
-                dbg(f"[{self._config.id}] emulator map: {len(self._emulator_map)} entries after Linux supplement")
-
-        # Scan exception.sh/bsh files in the !dos directory for games that invoke
-        # the Wine flatpak with a Windows DOSBox ECE binary.
-        #
-        # Linux:  update the emulator map so the correct Wine-annotated name is
-        #         displayed (these games have a misleading native entry in
-        #         dosbox_linux.txt that the exception.sh overrides at runtime).
-        #
-        # macOS:  the game still runs via native DOSBox (dosbox_macos.txt), but
-        #         Windows-only helper utilities (e.g. Dune2MouseHelper.exe) won't
-        #         work.  Record a compat note so the UI can warn the user.
-        if _IS_LINUX or not _IS_WINDOWS:
-            _re_wine_ece = re.compile(
-                r"com\.retro_exo\.wine\b.*?emulators/dosbox/([^/\"'\s\\]+)/dosbox\.exe",
-                re.IGNORECASE,
-            )
-            dos_dir = self._config.abs_scripts(self.root)
-            dbg(f"[{self._config.id}] scanning for exception.sh in: {dos_dir}")
-            if os.path.isdir(dos_dir):
-                for game_dir in os.listdir(dos_dir):
-                    for exc_name in ("exception.sh", "exception.bsh"):
-                        exc_path = os.path.join(dos_dir, game_dir, exc_name)
-                        if not os.path.isfile(exc_path):
-                            continue
-                        try:
-                            with open(exc_path, errors="replace") as f:
-                                content = f.read()
-                        except OSError:
-                            break
-                        m = _re_wine_ece.search(content)
-                        if m:
-                            variant = m.group(1)  # e.g. "ece4230"
-                            if _IS_LINUX:
-                                canonical = (
-                                    f"flatpak run com.retro_exo.wine "
-                                    f"emulators/dosbox/{variant.lower()}/dosbox.exe"
-                                )
-                                self._emulator_map[game_dir.lower()] = canonical
-                                self._exception_emu_map[game_dir.lower()] = canonical
-                            else:
-                                # macOS: native DOSBox is used instead; warn that
-                                # Windows-only helper utilities won't be available.
-                                self._exception_wine_notes[game_dir.lower()] = (
-                                    f"Originally runs Windows DOSBox ({variant}) via Wine — "
-                                    "native DOSBox is used on macOS; helper utilities and "
-                                    "some features may not work correctly"
-                                )
-                        break  # only process first exception file found per game
-
-        # (Windows-only DOSBox variants).  These are flagged with a compat note.
-        if not _IS_LINUX and not _IS_WINDOWS:
-            _emu_notes = {
-                "gunstick_dosbox": (
-                    "Requires GunStick DOSBox (Windows-only) — "
-                    "light gun peripheral support is unavailable on macOS"
-                ),
-                "daum": (
-                    "Requires DOSBox DAUM (Windows-only) — "
-                    "3DFX Glide emulation is unavailable on macOS; game may not run correctly"
-                ),
-            }
-            linux_path = os.path.join(self.root, "eXo", "util", "dosbox_linux.txt")
-            if os.path.exists(linux_path):
-                with open(linux_path, "r", errors="replace") as fh:
-                    for raw in fh:
-                        line = raw.strip()
-                        if "wine" not in line.lower() or ":" not in line:
-                            continue
-                        title_with_year, _, cmd = line.partition(":")
-                        title = _RE_YEAR_SUFFIX.sub("", title_with_year).strip()
-                        note = "Requires Windows-only DOSBox variant — may not run correctly on macOS"
-                        for key, specific_note in _emu_notes.items():
-                            if key.lower() in cmd.lower():
-                                note = specific_note
-                                break
-                        self._wine_notes[title.lower()] = note
-                        self._wine_notes[title_with_year.strip().lower()] = note
 
     def _parse_xml(self) -> None:
         xml_path = self._config.xml_path(self.root, self.xml_mode)
@@ -1028,107 +920,18 @@ class GameLibrary:
             dbg(f"[{self._config.id}] XML: not found anywhere — ET.parse will raise")
 
         dbg(f"[{self._config.id}] XML: parsing {xml_path}")
-        tree = ET.parse(xml_path)
+        try:
+            tree = ET.parse(xml_path)
+        except ET.ParseError as exc:
+            dbg(f"[{self._config.id}] XML parse error: {xml_path}: {exc}")
+            raise RuntimeError(f"Malformed XML at {xml_path}: {exc}") from exc
+        except OSError as exc:
+            dbg(f"[{self._config.id}] Cannot read XML: {xml_path}: {exc}")
+            raise RuntimeError(f"Cannot read XML at {xml_path}: {exc}") from exc
         root = tree.getroot()
 
         for elem in root.findall("Game"):
-            title = _text(elem, "Title")
-            if not title:
-                continue
-
-            release_str = _text(elem, "ReleaseDate")
-            year = 0
-            if release_str:
-                m = _RE_RELEASE_YEAR.match(release_str)
-                if m:
-                    year = int(m.group(1))
-
-            community_rating_str = _text(elem, "CommunityStarRating", "0")
-            try:
-                community_rating = float(community_rating_str)
-            except ValueError:
-                community_rating = 0.0
-
-            max_players_str = _text(elem, "MaxPlayers", "1")
-            try:
-                max_players = int(max_players_str)
-            except ValueError:
-                max_players = 1
-
-            sort_title = _text(elem, "SortTitle") or title
-
-            game = Game(
-                id=_text(elem, "ID"),
-                title=title,
-                sort_title=sort_title,
-                app_path=_text(elem, "ApplicationPath"),
-                root_folder=_text(elem, "RootFolder"),
-                platform=_text(elem, "Platform"),
-                genre=_text(elem, "Genre"),
-                developer=_text(elem, "Developer"),
-                publisher=_text(elem, "Publisher"),
-                release_year=year,
-                rating=_text(elem, "Rating"),
-                community_rating=community_rating,
-                notes=_text(elem, "Notes"),
-                series=_text(elem, "Series"),
-                play_mode=_text(elem, "PlayMode"),
-                max_players=max_players,
-                source=_text(elem, "Source"),
-                launch_stem=_launch_stem_from_path(_text(elem, "ApplicationPath")),
-            )
-
-            # Derive game_dir from RootFolder
-            # e.g. "eXo\eXoDOS\!dos\captlsm" → "captlsm"
-            root_folder_unix = game.root_folder.replace("\\", "/")
-            game.game_dir = root_folder_unix.split("/")[-1] if root_folder_unix else ""
-
-            # Skip utility/admin entries — collection placeholders and setup
-            # shortcuts that are not launchable games.  Two known forms:
-            #   • RootFolder starts with ".." (eXoDOS: "Setup eXoDOS" shortcut)
-            #   • ApplicationPath is empty (eXoWin3x, eXoAppleIIGS, etc.)
-            # All real games have a non-empty ApplicationPath.
-            if not game.app_path or root_folder_unix.startswith(".."):
-                continue
-
-            # Emulator from map.
-            # exception.sh override (highest priority): games whose launch
-            # script invokes Wine+DOSBox instead of a native flatpak build.
-            # These are keyed by game_dir and must win over dosbox_linux.txt
-            # entries (which are keyed by title/launch_stem and would otherwise
-            # shadow the correct Wine-variant emulator).
-            # Primary key: XML title (matches most entries in dosbox_linux.txt).
-            # Fallback key: launch_stem (bat filename without .bat), which uses
-            # the same "Title (Year)" format as dosbox_*.txt entries, catching
-            # games like "Dune II: The Building of a Dynasty" (XML) vs
-            # "Dune 2 - The Building of a Dynasty (1992)" (dosbox_linux.txt).
-            # Final fallback: game_dir (also covers exception.sh games not in
-            # dosbox_linux.txt at all).
-            game.emulator = self._exception_emu_map.get(
-                game.game_dir.lower(),
-                self._emulator_map.get(
-                    title.lower(),
-                    self._emulator_map.get(
-                        game.launch_stem.lower(),
-                        self._emulator_map.get(
-                            game.game_dir.lower(),
-                            self._config.default_emulator,
-                        ),
-                    ),
-                ),
-            )
-
-            # macOS compatibility note (e.g. Wine-dependent games).
-            # exception.sh-detected Wine games are keyed by game_dir (highest
-            # priority); dosbox_linux.txt-detected Wine games are keyed by title.
-            game.compat_note = self._exception_wine_notes.get(
-                game.game_dir.lower(),
-                self._wine_notes.get(title.lower(), ""),
-            )
-
-            self.games.append(game)
-            if game.id:
-                self._by_id[game.id] = game
+            self._collection.parse_game(elem, self)
 
         self.games.sort(key=lambda g: g.sort_title.lower())
 
@@ -1138,79 +941,6 @@ class GameLibrary:
         dbg(f"[{self._config.id}] aria index: loading from {index_path}")
         self._aria = _aria_index.load_index(index_path)
         dbg(f"[{self._config.id}] aria index: {len(self._aria)} entries")
-
-    def _resolve_installation(self) -> None:
-        """
-        For each game, set:
-        - ``gamename``      — the launch-script stem (title + year), e.g.
-                              ``"Dune 2 - The Building of a Dynasty (1992)"``.
-                              Used to locate the ZIP file and torrent index entry.
-        - ``installed``     — True if the extracted game data directory exists.
-        - ``zip_present``   — True if the ZIP archive is on disk.  False in Lite
-                              mode when only metadata has been downloaded.
-        - ``download_size_str`` — human-readable size from the torrent index when
-                              the ZIP is absent; empty string otherwise.
-
-        Uses a single os.scandir pass over game_data_base to build installed_dirs and
-        zip_stems sets, replacing per-game os.path.isdir / os.path.isfile calls.
-        Similarly pre-scans _dos_base to build a gamename_map.
-        """
-        game_data_base = self._zip_base
-        dbg(f"[{self._config.id}] resolve_installation: game_data_base = {game_data_base}")
-        dbg(f"[{self._config.id}] resolve_installation: scripts_base   = {self._dos_base}")
-
-        # ── Pre-scan game_data_base once: collect installed dirs and ZIP stems ──
-        installed_dirs: set[str] = set()
-        zip_stems: set[str] = set()
-        try:
-            with os.scandir(game_data_base) as it:
-                for entry in it:
-                    if entry.is_dir():
-                        installed_dirs.add(entry.name)
-                    elif entry.is_file() and entry.name.lower().endswith(".zip"):
-                        zip_stems.add(os.path.splitext(entry.name)[0])
-        except OSError:
-            pass
-        dbg(f"[{self._config.id}] resolve_installation: {len(installed_dirs)} installed dirs, {len(zip_stems)} ZIPs")
-
-        # ── Pre-scan _dos_base once: build gamedir → gamename map ─────────────
-        gamename_map: dict[str, str] = {}
-        try:
-            with os.scandir(self._dos_base) as outer:
-                for dir_entry in outer:
-                    if not dir_entry.is_dir():
-                        continue
-                    try:
-                        for fname in sorted(os.listdir(dir_entry.path)):
-                            if fname.startswith("._"):
-                                continue
-                            if _RE_INSTALL_YEAR_SCRIPT.search(fname):
-                                gamename_map[dir_entry.name] = os.path.splitext(fname)[0]
-                                break
-                    except OSError:
-                        pass
-        except OSError:
-            pass
-
-        for game in self.games:
-            if not game.game_dir:
-                continue
-
-            game.installed = game.game_dir in installed_dirs
-
-            gamename = gamename_map.get(game.game_dir) or game.launch_stem
-            game.gamename = gamename
-
-            if gamename:
-                game.zip_present = gamename in zip_stems
-                if not game.zip_present:
-                    entry = self._aria.get(gamename)
-                    if entry:
-                        game.download_size_str = entry.total_size_str
-            else:
-                # Cannot determine ZIP name: assume present so we don't show a
-                # misleading "Download & Install" button
-                game.zip_present = True
 
     def _resolve_images(self, type_files: dict | None = None) -> None:
         """Find box-art and screenshot images for each game.
@@ -1349,10 +1079,7 @@ class GameLibrary:
     ) -> list[CandidateStemGroup]:
         groups: list[CandidateStemGroup] = []
         for stem in _unique_nonempty(base_stems):
-            if indexes is None:
-                candidates = (stem,)
-            else:
-                candidates = tuple([*(f"{stem}-{idx}" for idx in indexes), stem])
+            candidates = (*(f"{stem}-{idx}" for idx in indexes or ()), stem)
             groups.append(
                 CandidateStemGroup(
                     exact=tuple(candidate.casefold() for candidate in candidates),
@@ -1434,6 +1161,15 @@ class GameLibrary:
             candidates.append(game.title)
         return _unique_nonempty(candidates)
 
+    def _resolve_manuals(self) -> None:
+        """Resolve each game's manual_path to an absolute path; clear it if the file is missing."""
+        for game in self.games:
+            if not game.manual_path:
+                game.manual_abs_path = ""
+                continue
+            abs_path = os.path.join(self.root, *game.manual_path.split("/"))
+            game.manual_abs_path = abs_path if os.path.exists(abs_path) else ""
+
     def _resolve_collection_media(self) -> None:
         """Load collection-level music and video files that match each game."""
         music_index = self._index_flat_media_files(
@@ -1493,7 +1229,7 @@ class GameLibrary:
                 pass
             game.extras = items
 
-    def refresh_game_extras(self, game: "Game") -> None:
+    def refresh_game_extras(self, game: Game) -> None:
         """Re-scan extras, music, and video for one game after installation."""
         items: list[Extra] = []
         if game.game_dir:

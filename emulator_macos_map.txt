@@ -13,7 +13,12 @@
 # (e.g. "dosbox-staging", "dosbox-x", "scummvm") or be a bare binary name
 # resolvable via PATH.  Use "unavailable" when no macOS equivalent exists.
 #
-# ── eXoDOS · eXoWin3x · eXoDemoScene — DOSBox (Linux flatpak) ───────────────
+# ── eXoDOS · eXoWin3x — other emulators (Linux flatpak) ─────────────────────
+# 86Box has no macOS build (only Windows .exe / Linux AppImage).
+../../../emulators/86Box/86Box-Linux-x86_64-b6130.AppImage                = unavailable
+emulators/86Box/86Box-Linux-x86_64-b6130.AppImage                         = unavailable
+
+# ── eXoDOS · eXoWin3x — DOSBox (Linux flatpak) ───────────────────────────────
 flatpak run com.retro_exo.dosbox-074r3-1                                   = dosbox-staging
 flatpak run com.retro_exo.dosbox-ece-r4301                                 = dosbox-staging
 flatpak run com.retro_exo.dosbox-ece-r4358                                 = dosbox-staging
@@ -47,17 +52,17 @@ flatpak run com.retro_exo.scummvm-2-2-0                                    = scu
 flatpak run com.retro_exo.scummvm-2-3-0-git15811-gf97bfb7ce1               = scummvm
 
 # ── eXoScummVM · eXoDOS — ScummVM (Windows .bat) ────────────────────────────
+# On macOS all ScummVM builds — including the per-game version pins from
+# eXo/util/scummvm.txt (3rd column) — resolve to the single system scummvm
+# (brew / ScummVM.app).  The pins exist for Windows quirks only (GAP 8/10).
 scummvm\scummvm.exe                                                         = scummvm
 scummvm.exe                                                                 = scummvm
-
-# ── eXoDemoScene — GZDoom (Linux flatpak) ───────────────────────────────────
-# gzdoom is available on macOS via: brew install gzdoom
-flatpak run com.retro_exo.gzdoom-4-11-3                                    = gzdoom
-
-# ── eXoDemoScene — MartyPC ───────────────────────────────────────────────────
-# MartyPC macOS builds: https://github.com/dbalsom/martypc/releases
-martypc.exe                                                                 = martypc
-martypc                                                                     = martypc
+2.5\scummvm.exe                                                             = scummvm
+2.9.0\scummvm.exe                                                           = scummvm
+2026.1.0\scummvm.exe                                                        = scummvm
+svn2.3_18903\scummvm.exe                                                    = scummvm
+svn2.8_9335\scummvm.exe                                                     = scummvm
+svn3.0.0git19492\scummvm.exe                                                = scummvm
 
 # ── eXoAppleIIGS — GSplus / GSport / MAME (Windows) ─────────────────────────
 # GSport is a legacy fork; mapped to gsplus (nearest available macOS emulator).
@@ -73,9 +78,18 @@ dreamm.exe                                                                  = dr
 dreamm                                                                      = dreamm
 
 # ── eXoIF — Interactive Fiction interpreters (Windows) ──────────────────────
-# frotz: brew install frotz  |  gargoyle: https://ccxvii.net/gargoyle/
+# frotz: brew install frotz  |  glulxe: brew install glulxe
+# qtads: brew install qtads  |  gargoyle: https://ccxvii.net/gargoyle/
+.\emulators\WinFrotz\frotz.exe                                              = frotz
 frotz.exe                                                                   = frotz
 frotz                                                                       = frotz
+.\emulators\Glulxe\glulxe.exe                                               = glulxe
+glulxe.exe                                                                  = glulxe
+glulxe                                                                      = glulxe
+.\emulators\QTads\QTads.exe                                                 = qtads
+QTads.exe                                                                   = qtads
+qtads                                                                       = qtads
+.\emulators\gargoyle\gargoyle.exe                                           = gargoyle
 gargoyle.exe                                                                = gargoyle
 gargoyle                                                                    = gargoyle
 
