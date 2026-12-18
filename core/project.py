@@ -2,18 +2,15 @@
 project.py — ProjectConfig dataclass describing an eXo collection's path
 conventions, XML structure, and emulator defaults.
 
-Eight built-in configs are provided, one per eXo project:
-  EXODOS       — eXoDOS        (MS-DOS)
-  EXOWIN3X     — eXoWin3x      (Windows 3.x)
-  EXOSCUMMVM   — eXoScummVM    (ScummVM adventure games)
-  EXOWIN9X     — eXoWin9x      (Windows 9x)
-  EXOAPPLEIIGS — eXoAppleIIGS  (Apple IIgs)
-  EXODREAMM    — eXoDREAMM     (LucasArts via DREAMM emulator)
-  EXODEMOSCENE — eXoDemoScene  (Demo scene productions)
-  EXOIF        — eXoIF         (Interactive Fiction)
+This module holds only the path-layout dataclass and the seven built-in
+config instances (``_EXODOS_CONFIG`` … ``_EXOIF_CONFIG``).  Per-collection
+behavior (emulator-map loading, XML parsing quirks, launch-argv building,
+Lite file selection) lives in :mod:`core.collections` — see
+docs/refactor-collections-abc/ for the design.
 
-A third-party or future collection can define its own ProjectConfig and pass
-it to GameLibrary / Launcher at construction time.
+A third-party or future collection can define its own ProjectConfig (or a
+core.collections.Collection subclass) and pass it to GameLibrary / Launcher
+at construction time.
 
 Note: All values have been verified against torrent metadata downloads.
 eXoWin9x music_subdir, video_subdir, and xml path are strongly inferred
@@ -25,7 +22,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
-from typing import Optional
+from typing import Any, Optional
 
 
 @dataclass(frozen=True)
@@ -120,7 +117,7 @@ class ProjectConfig:
 # Built-in project configurations
 # ---------------------------------------------------------------------------
 
-EXODOS = ProjectConfig(
+_EXODOS_CONFIG = ProjectConfig(
     id="exodos",
     display_name="eXoDOS",
     platform_tag="MS-DOS",
@@ -141,7 +138,7 @@ EXODOS = ProjectConfig(
     gamedata_content_subdir="Content/GameData/eXoDOS",
 )
 
-EXOWIN3X = ProjectConfig(
+_EXOWIN3X_CONFIG = ProjectConfig(
     id="exowin3x",
     display_name="eXoWin3x",
     platform_tag="Windows 3x",
@@ -160,7 +157,7 @@ EXOWIN3X = ProjectConfig(
     torrent_name="eXoWin3x.torrent",
 )
 
-EXOSCUMMVM = ProjectConfig(
+_EXOSCUMMVM_CONFIG = ProjectConfig(
     id="exoscummvm",
     display_name="eXoScummVM",
     platform_tag="ScummVM",
@@ -179,7 +176,7 @@ EXOSCUMMVM = ProjectConfig(
     torrent_name="eXoScummVM.torrent",
 )
 
-EXOWIN9X = ProjectConfig(
+_EXOWIN9X_CONFIG = ProjectConfig(
     id="exowin9x",
     display_name="eXoWin9x",
     platform_tag="Windows 9x",
@@ -198,7 +195,7 @@ EXOWIN9X = ProjectConfig(
     torrent_name="eXoWin9x.torrent",
 )
 
-EXOAPPLEIIGS = ProjectConfig(
+_EXOAPPLEIIGS_CONFIG = ProjectConfig(
     id="exoappleiigs",
     display_name="eXoAppleIIGS",
     platform_tag="Apple IIGS",
@@ -217,7 +214,7 @@ EXOAPPLEIIGS = ProjectConfig(
     torrent_name="eXoAppleIIGS.torrent",
 )
 
-EXODREAMM = ProjectConfig(
+_EXODREAMM_CONFIG = ProjectConfig(
     id="exodreamm",
     display_name="eXoDREAMM",
     platform_tag="DREAMM",
@@ -236,26 +233,7 @@ EXODREAMM = ProjectConfig(
     torrent_name="eXoDREAMM.torrent",
 )
 
-EXODEMOSCENE = ProjectConfig(
-    id="exodemoscene",
-    display_name="eXoDemoScene",
-    platform_tag="eXoDemoScene",
-    xml_variants={
-        "auto":   "xml/all/eXoDemoScene.xml",
-        "all":    "xml/all/eXoDemoScene.xml",
-        "family": "xml/family/eXoDemoScene.xml",
-    },
-    image_subdir="Images/eXoDemoScene",
-    music_subdir="Music/eXoDemoScene",
-    video_subdir="",
-    game_data_subdir="eXo/eXoDemoScn",
-    scripts_subdir="eXo/eXoDemoScn/!demoscn",
-    default_emulator="dosbox-staging",
-    detect_marker="eXo/eXoDemoScn",
-    torrent_name="eXoDemoScene.torrent",
-)
-
-EXOIF = ProjectConfig(
+_EXOIF_CONFIG = ProjectConfig(
     id="exoif",
     display_name="eXoIF",
     platform_tag="Interactive Fiction",
@@ -274,26 +252,30 @@ EXOIF = ProjectConfig(
     torrent_name="eXoIF.torrent",
 )
 
-ALL_PROJECTS: list[ProjectConfig] = [
-    EXODOS, EXOWIN3X, EXOSCUMMVM, EXOWIN9X,
-    EXOAPPLEIIGS, EXODREAMM, EXODEMOSCENE, EXOIF,
-]
+# Backward-compat: these names now resolve to Collection instances
+# (see core/collections/).  The ProjectConfig constants above are unchanged;
+# EXODOS et al. are re-exported lazily via PEP 562 __getattr__ to avoid a
+# circular import (core.collections imports core.project).
+_COLLECTION_NAMES = frozenset({
+    "ALL_PROJECTS",
+    "EXOAPPLEIIGS",
+    "EXODOS",
+    "EXODREAMM",
+    "EXOIF",
+    "EXOSCUMMVM",
+    "EXOWIN3X",
+    "EXOWIN9X",
+    "detect_project",
+    "get_project",
+})
 
-_BY_ID: dict[str, ProjectConfig] = {p.id: p for p in ALL_PROJECTS}
+
+def __getattr__(name: str) -> Any:  # PEP 562 lazy re-export; type: object defeated consumers
+    if name in _COLLECTION_NAMES:
+        import core.collections
+        return getattr(core.collections, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
-def get_project(project_id: str) -> Optional[ProjectConfig]:
-    """Return the ProjectConfig for *project_id*, or None if unknown."""
-    return _BY_ID.get(project_id)
-
-
-def detect_project(root: str) -> Optional[ProjectConfig]:
-    """
-    Auto-detect which project type lives at *root* by checking for known
-    marker paths.  Returns the first match or None.
-    """
-    for config in ALL_PROJECTS:
-        marker = os.path.join(root, *config.detect_marker.split("/"))
-        if os.path.isdir(marker):
-            return config
-    return None
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | _COLLECTION_NAMES)

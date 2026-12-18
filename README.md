@@ -13,7 +13,6 @@ A Python/PyQt6 GUI launcher for the full suite of [eXo](https://www.retro-exo.co
 | **eXoWin9x** | Windows 9x |
 | **eXoAppleIIGS** | Apple IIgs |
 | **eXoDREAMM** | LucasArts classics via DREAMM |
-| **eXoDemoScene** | Demo scene productions |
 | **eXoIF** | Interactive Fiction |
 
 Primarily developed and tested on **macOS**. Linux is supported but has received only minimal testing — bug reports welcome.
@@ -22,7 +21,7 @@ Primarily developed and tested on **macOS**. Linux is supported but has received
 
 ## Features
 
-- **Multi-collection support** — all eight eXo collections, each with independent settings
+- **Multi-collection support** — all seven eXo collections, each with independent settings
 - **Browse 7,000+ games** with instant search and multi-filter support
 - **Three view modes** — List, Grid (box-art thumbnails), and Table
 - **Game detail panel** — box art, description, media gallery, music, videos, documents
@@ -36,11 +35,25 @@ Primarily developed and tested on **macOS**. Linux is supported but has received
 
 ---
 
+## Documentation
+
+This README is the user guide. For an internal view of how the app works, see the
+[technical documentation](docs/README.md):
+
+- **[Architecture](docs/architecture.md)** — layers, the `GameLibrary`/`Launcher`
+  model, end-to-end flow, threading. Start here.
+- **[Module reference](docs/modules.md)** — every `core/` and `gui/` file's role.
+- **[Collections](docs/collections.md)** — the `Collection` ABC and per-collection behavior.
+- **[Launcher & tasks](docs/launcher.md)** — launch/install/download orchestration.
+- **[Lite mode](docs/lite-mode.md)** — torrent/aria2c selective download.
+
+---
+
 ## Requirements
 
 - Python 3.10 or newer
 - PyQt6 (`pip install PyQt6`)
-- One or more [eXo collections](https://www.retro-exo.com/) (eXoDOS, eXoWin3x, eXoScummVM, eXoWin9x, eXoAppleIIGS, eXoDREAMM, eXoDemoScene, eXoIF)
+- One or more [eXo collections](https://www.retro-exo.com/) (eXoDOS, eXoWin3x, eXoScummVM, eXoWin9x, eXoAppleIIGS, eXoDREAMM, eXoIF)
 - The appropriate emulator(s) installed for your collections (dosbox-staging, dosbox-x, scummvm, etc.)
 - **aria2c** *(optional — required for Lite mode torrent downloads)*
 
@@ -173,20 +186,30 @@ system shortcuts listed above are affected.
 ```
 exogui-pyqt/
 ├── main.py              Entry point
+├── docs/                Technical documentation (see docs/README.md)
 ├── core/
-│   ├── project.py       ProjectConfig dataclass; built-in configs for all eight eXo collections
+│   ├── project.py       ProjectConfig dataclass; built-in configs for all seven eXo collections
+│   ├── game_library.py  XML parser and game model (GameLibrary, Game)
+│   ├── as_collection.py Normalizes Collection | ProjectConfig | None → Collection
+│   ├── collections/     Collection ABC + per-collection behavior (registry, _dosbox, …)
+│   ├── launcher/        Launcher orchestrator + QRunnable tasks + signal carriers
+│   ├── torrent.py       .torrent bdecode + Lite file selection
 │   ├── aria_index.py    Torrent index parser and aria2c command builder
-│   ├── game_library.py  XML parser and game model
 │   ├── image_cache.py   Async image/video-thumb loader
-│   ├── launcher.py      dosbox / scummvm process management; Lite mode fetch + cancel
+│   ├── emulator_deps.py Emulator detection (Homebrew / bundle / $PATH)
+│   ├── favorites.py     In-memory favorites store
+│   ├── mt32.py          MT-32 override conf for DOSBox launches
 │   └── mac_shortcuts.py macOS-only: suppress conflicting system shortcuts during gameplay
 ├── gui/
+│   ├── main_window/     MainWindow, loading thread, settings/projects UI
+│   ├── game_list.py     Left panel — list/grid/table views + filters
+│   ├── game_detail.py   Right panel — art, metadata, media, extras
+│   ├── launch_variant_dialog.py  Multi-engine/platform variant picker
+│   ├── emulator_check_dialog.py  Emulator dependency report
+│   ├── media_pack_dialog.py      Media pack importer
+│   ├── pin_dialog.py    Parental control PIN helpers and dialogs
 │   ├── app_icon.py      Procedurally rendered application icon
 │   ├── flow_layout.py   Wrapping flow layout widget
-│   ├── game_detail.py   Right panel — art, metadata, media, extras
-│   ├── game_list.py     Left panel — list/grid/table views + filters
-│   ├── main_window.py   Main window, menu bar, settings dialog, parental controls
-│   ├── pin_dialog.py    Parental control PIN helpers and dialogs
 │   └── themes.py        Theme loader and switcher
 └── themes/
     ├── README.md        Custom theme authoring guide

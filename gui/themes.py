@@ -24,7 +24,6 @@ from pathlib import Path
 from PyQt6.QtGui import QColor, QPalette
 from PyQt6.QtWidgets import QApplication
 
-
 # ── theme directory ───────────────────────────────────────────────────────────
 
 # Built-in themes live in  <project-root>/themes/  (sibling of gui/)
@@ -76,7 +75,7 @@ class ThemeColors:
     # ── constructors ─────────────────────────────────────────────────────────
 
     @classmethod
-    def from_dict(cls, d: dict) -> "ThemeColors":
+    def from_dict(cls, d: dict) -> ThemeColors:
         valid = {f.name for f in dataclasses.fields(cls)}
         filtered = {k: v for k, v in d.items() if k in valid}
         missing = valid - set(filtered)
@@ -98,11 +97,11 @@ class ThemeColors:
             import colorsys
             h_hex = self.accent.lstrip('#')
             r, g, b = int(h_hex[0:2],16)/255, int(h_hex[2:4],16)/255, int(h_hex[4:6],16)/255
-            h, l, s = colorsys.rgb_to_hls(r, g, b)
+            h, lig, s = colorsys.rgb_to_hls(r, g, b)
             if s <= 0.65:
                 return self.accent
-            nr, ng, nb = colorsys.hls_to_rgb(h, l, s * 0.55)
-            return '#{:02x}{:02x}{:02x}'.format(round(nr*255), round(ng*255), round(nb*255))
+            nr, ng, nb = colorsys.hls_to_rgb(h, lig, s * 0.55)
+            return f'#{round(nr*255):02x}{round(ng*255):02x}{round(nb*255):02x}'
         except Exception:
             return self.accent
 
@@ -120,14 +119,14 @@ class ThemeColors:
             r, g, b = int(h[0:2], 16) / 255, int(h[2:4], 16) / 255, int(h[4:6], 16) / 255
             def _lin(c: float) -> float:
                 return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
-            L = 0.2126 * _lin(r) + 0.7152 * _lin(g) + 0.0722 * _lin(b)
+            L = 0.2126 * _lin(r) + 0.7152 * _lin(g) + 0.0722 * _lin(b)  # noqa: N806 — WCAG symbol
             return "#000000" if L > 0.179 else "#ffffff"
         except Exception:
             return "#ffffff"
 
     def palette(self) -> QPalette:
-        R = QPalette.ColorRole
-        G = QPalette.ColorGroup
+        R = QPalette.ColorRole  # noqa: N806 — short alias, used ~30× below
+        G = QPalette.ColorGroup  # noqa: N806 — short alias, used ~30× below
         p = QPalette()
         p.setColor(R.Window,          QColor(self.bg_window))
         p.setColor(R.WindowText,      QColor(self.text_hi))
@@ -203,11 +202,11 @@ QToolTip {{
 QStatusBar {{
     background: {t.bg_status};
     color: {t.text_lo};
-    font-size: 11px;
+    font-size: 12px;
 }}
 QStatusBar QLabel {{
     color: {t.text_lo};
-    font-size: 11px;
+    font-size: 12px;
 }}
 QProgressBar {{
     background: {t.bg_input};
@@ -315,8 +314,10 @@ def reload() -> None:
     """Re-scan the themes directory (picks up newly added JSON files)."""
     global _THEMES, THEME_NAMES
     _THEMES = _load_themes()
-    if "Dark"  not in _THEMES: _THEMES["Dark"]  = _DARK_FALLBACK
-    if "Light" not in _THEMES: _THEMES["Light"] = _LIGHT_FALLBACK
+    if "Dark" not in _THEMES:
+        _THEMES["Dark"] = _DARK_FALLBACK
+    if "Light" not in _THEMES:
+        _THEMES["Light"] = _LIGHT_FALLBACK
     THEME_NAMES = _build_theme_names(_THEMES)
 
 

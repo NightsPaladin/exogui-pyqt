@@ -5,29 +5,39 @@ game_detail.py — Right-side detail panel: box art, metadata, media gallery,
 
 from __future__ import annotations
 
+import functools
 import os
 import subprocess
 import sys
-from typing import Callable, Optional
+import webbrowser
+from collections.abc import Callable
+from typing import Optional
 
-from PyQt6.QtCore import Qt, QUrl, pyqtSignal
+from PyQt6.QtCore import QEvent, QSize, Qt, QUrl, pyqtSignal
 from PyQt6.QtGui import QPixmap
 from PyQt6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QScrollArea, QFrame, QSizePolicy, QTextEdit,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QTextEdit,
+    QVBoxLayout,
+    QWidget,
 )
 
 try:
-    from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput, QMediaDevices
+    from PyQt6.QtMultimedia import QAudioOutput, QMediaDevices, QMediaPlayer
     _HAS_MULTIMEDIA = True
 except ImportError:
     _HAS_MULTIMEDIA = False
 
-from core.game_library import Game, Extra
-from core.image_cache import ImageCache
 from core.debug import dbg
-from gui.flow_layout import FlowLayout
+from core.game_library import Extra, Game
+from core.image_cache import ImageCache
 from gui import themes
+from gui.flow_layout import FlowLayout
 
 
 def _open_path(path: str) -> None:
@@ -178,7 +188,7 @@ class ScreenshotCarousel(QWidget):
         super().__init__(parent)
         self._main_label = QLabel()
         self._main_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._main_label.setMinimumHeight(200)
+        self._main_label.setMinimumHeight(460)
         t = themes.current()
         self._main_label.setStyleSheet(f"background:{t.bg_window}; border-radius:6px;")
         self._main_label.setSizePolicy(
@@ -186,12 +196,18 @@ class ScreenshotCarousel(QWidget):
         )
 
         self._thumb_scroll = QScrollArea()
-        self._thumb_scroll.setFixedHeight(68)
+        # 90 thumb + 8 margins + 8 horizontal scrollbar + 2 slack: content fits
+        # the viewport exactly, so the strip can never scroll vertically.
+        self._thumb_scroll.setFixedHeight(108)
         self._thumb_scroll.setWidgetResizable(True)
         self._thumb_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self._thumb_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._thumb_scroll.setStyleSheet(
             f"QScrollArea {{ background:{t.bg_window}; border:none; }}"
+            f"QScrollBar:horizontal {{ background:{t.bg_panel}; height:8px; border:none; }}"
+            f"QScrollBar::handle:horizontal {{ background:{t.accent}; border-radius:4px;"
+            f" min-width:20px; }}"
+            "QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width:0; }"
         )
 
         self._thumb_container = QWidget()
@@ -210,6 +226,13 @@ class ScreenshotCarousel(QWidget):
         self._paths: list[str] = []
         self._thumb_labels: list[QLabel] = []
         self._current = 0
+        self._main_pm = QPixmap()
+        self._main_label.installEventFilter(self)
+
+    def eventFilter(self, obj, event) -> bool:
+        if obj is self._main_label and event.type() == QEvent.Type.Resize:
+            self._rescale_main()
+        return super().eventFilter(obj, event)
 
     def set_screenshots(self, paths: list[str], cache: ImageCache) -> None:
         self._paths = paths
@@ -218,6 +241,7 @@ class ScreenshotCarousel(QWidget):
         self._cache = cache
 
         if not paths:
+            self._main_pm = QPixmap()
             self._main_label.clear()
             self._main_label.setText("No images available")
             t = themes.current()
@@ -230,15 +254,15 @@ class ScreenshotCarousel(QWidget):
         self._main_label.setStyleSheet(f"background:{t.bg_window}; border-radius:6px;")
 
         for i, path in enumerate(paths):
-            thumb = _ClickableLabel(lambda n=i: self._show(n))
-            thumb.setFixedSize(88, 60)
+            thumb = _ClickableLabel(functools.partial(self._show, i))
+            thumb.setFixedSize(132, 90)
             thumb.setAlignment(Qt.AlignmentFlag.AlignCenter)
             thumb.setCursor(Qt.CursorShape.PointingHandCursor)
             self._apply_thumb_style(thumb, selected=(i == 0))
             self._thumb_labels.append(thumb)
             self._thumb_layout.insertWidget(i, thumb)
-            cache.get(path, callback=lambda _, pm, lbl=thumb: self._set_thumb(lbl, pm),
-                      scaled_to=(88, 60))
+            cache.get(path, callback=lambda _, pm, lbl=thumb: self._set_thumb(lbl, pm),  # type: ignore[misc]  # mypy cannot infer default-arg lambdas
+                      scaled_to=(132, 90))
 
         self._show(0)
 
@@ -267,21 +291,35 @@ class ScreenshotCarousel(QWidget):
         if not self._paths or idx >= len(self._paths):
             return
         self._current = idx
+        # Full-size source: the label re-scales it to its own size (see
+        # _rescale_main), so a fixed scaled_to would cap the preview size.
         self._cache.get(
             self._paths[idx],
             callback=lambda _, pm: self._set_main(pm),
-            scaled_to=(640, 400),
         )
         for thumb_index, thumb in enumerate(self._thumb_labels):
             self._apply_thumb_style(thumb, selected=(thumb_index == idx))
 
     def _set_main(self, pm: QPixmap) -> None:
         if not pm.isNull():
-            self._main_label.setPixmap(
-                pm.scaled(self._main_label.size(),
-                          Qt.AspectRatioMode.KeepAspectRatio,
-                          Qt.TransformationMode.SmoothTransformation)
-            )
+            self._main_pm = pm
+            self._rescale_main()
+
+    def _rescale_main(self) -> None:
+        """Fit the current screenshot to the label at native pixel density."""
+        if self._main_pm.isNull():
+            return
+        size = self._main_label.size()
+        if size.width() <= 0 or size.height() <= 0:
+            return
+        dpr = self._main_label.devicePixelRatioF()
+        pm = self._main_pm.scaled(
+            QSize(int(size.width() * dpr), int(size.height() * dpr)),
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+        pm.setDevicePixelRatio(dpr)
+        self._main_label.setPixmap(pm)
 
 
 # ── detail panel ─────────────────────────────────────────────────────────────
@@ -306,7 +344,7 @@ class GameDetailPanel(QWidget):
         super().__init__(parent)
         self._cache   = image_cache
         self._fallback = os.path.join(exodos_root, "eXo", "util", "exodos.png")
-        self._game: Optional[Game] = None
+        self._game: Game | None = None
         self._autoplay: bool = False
         self._playing_path: str = ""
         self._audio_rows: list[tuple[str, QPushButton]] = []
@@ -323,7 +361,7 @@ class GameDetailPanel(QWidget):
                     f"({default_dev.id().data().decode(errors='replace')!r})")
                 self._audio_output = QAudioOutput(default_dev, self)  # type: ignore[operator]
             self._audio_output.setVolume(0.7)
-            self._player: Optional[QMediaPlayer] = QMediaPlayer(self)  # type: ignore[operator]
+            self._player: QMediaPlayer | None = QMediaPlayer(self)  # type: ignore[operator]
             self._player.setAudioOutput(self._audio_output)
             self._player.playbackStateChanged.connect(self._on_playback_state_changed)
             self._player.errorOccurred.connect(self._on_player_error)
@@ -361,7 +399,7 @@ class GameDetailPanel(QWidget):
         self._scroll.setStyleSheet(
             f"QScrollArea {{ background:{t.bg_panel}; border:none; }}"
             f"QScrollBar:vertical {{ background:{t.bg_panel}; width:8px; border:none; }}"
-            f"QScrollBar::handle:vertical {{ background:{t.handle}; border-radius:4px; min-height:20px; }}"
+            f"QScrollBar::handle:vertical {{ background:{t.accent}; border-radius:4px; min-height:20px; }}"
             "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height:0; }"
         )
 
@@ -401,6 +439,17 @@ class GameDetailPanel(QWidget):
         self._extra_meta_label = _label("", t.text_lo, 11)
         self._extra_meta_label.hide()
         meta_col.addWidget(self._extra_meta_label)
+
+        # Wikipedia link (hidden by default)
+        self._wiki_label = _ClickableLabel(lambda: self._open_wiki())
+        self._wiki_label.setText("")
+        self._wiki_label.setStyleSheet(
+            f"color:{t.accent}; font-size:11px; background:transparent; border:none;"
+            f" text-decoration:underline;"
+        )
+        self._wiki_label.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._wiki_label.hide()
+        meta_col.addWidget(self._wiki_label)
 
         # Rating + emulator badges
         badge_row = QHBoxLayout()
@@ -521,7 +570,7 @@ class GameDetailPanel(QWidget):
         images_v.addWidget(_label("🖼  Images", t.text_lo, 10, bold=True))
 
         self._carousel = ScreenshotCarousel()
-        self._carousel.setMinimumHeight(300)
+        self._carousel.setMinimumHeight(572)  # 460 label + 4 spacing + 108 strip
         images_v.addWidget(self._carousel)
         media_inner.addWidget(self._images_wrap)
 
@@ -662,7 +711,7 @@ class GameDetailPanel(QWidget):
             dev_pub_parts.append(f"Pub: {game.publisher}")
         self._dev_pub_label.setText("  ·  ".join(dev_pub_parts))
 
-        # Extra metadata: ESRB, series, play mode, max players
+        # Extra metadata: ESRB, series, play mode, max players, release type
         extra_parts = []
         if game.rating:
             extra_parts.append(f"ESRB: {game.rating}")
@@ -673,11 +722,20 @@ class GameDetailPanel(QWidget):
             extra_parts.append(" / ".join(play_modes))
         if game.max_players > 1:
             extra_parts.append(f"Max: {game.max_players} players")
+        if game.release_type:
+            extra_parts.append(f"Release: {game.release_type}")
         if extra_parts:
             self._extra_meta_label.setText("  ·  ".join(extra_parts))
             self._extra_meta_label.show()
         else:
             self._extra_meta_label.hide()
+
+        # Wikipedia link
+        if game.wikipedia_url:
+            self._wiki_label.setText("🔗  Wikipedia")
+            self._wiki_label.show()
+        else:
+            self._wiki_label.hide()
 
         if game.community_rating:
             stars = "★" * round(game.community_rating) + "☆" * (5 - round(game.community_rating))
@@ -696,12 +754,17 @@ class GameDetailPanel(QWidget):
             self._installed_label.setStyleSheet(
                 f"color:{themes.current().text_lo}; font-size:11px;")
 
-        self._play_btn.setEnabled(game.installed)
+        no_emu = bool(game.no_emulator_note) and not game.installed
+        self._play_btn.setEnabled(game.installed and not no_emu)
 
         if game.installed:
             self._install_btn.setText("🗑  Uninstall")
             _restyle_button(self._install_btn, "#b71c1c")
             self._install_btn.setEnabled(True)
+            self._download_size_label.hide()
+        elif no_emu:
+            _restyle_button(self._install_btn, "#2e7d32")
+            self._install_btn.setEnabled(False)
             self._download_size_label.hide()
         else:
             _restyle_button(self._install_btn, "#2e7d32")
@@ -724,8 +787,11 @@ class GameDetailPanel(QWidget):
         self._fetch_phase_label.setText("")
         self._cancel_btn.hide()
 
-        # macOS compatibility warning
-        if game.compat_note:
+        # macOS compatibility / availability warning
+        if game.no_emulator_note:
+            self._warning_banner.setText(f"⚠  {game.no_emulator_note}")
+            self._warning_banner.show()
+        elif game.compat_note:
             self._warning_banner.setText(f"⚠  {game.compat_note}")
             self._warning_banner.show()
         else:
@@ -748,8 +814,16 @@ class GameDetailPanel(QWidget):
         # Media gallery
         self._carousel.set_screenshots(gallery, self._cache)
 
-        # Collection media + Extras
-        self._populate_media(game.extras)
+        # Collection media + Extras (+ manual)
+        extras = list(game.extras)
+        if game.manual_abs_path:
+            extras.insert(0, Extra(
+                name="Manual",
+                path=game.manual_abs_path,
+                kind="document",
+                ext=os.path.splitext(game.manual_abs_path)[1].lstrip(".").lower(),
+            ))
+        self._populate_media(extras)
 
         # Auto-play first audio track if the feature is enabled.
         if self._autoplay and self._player:
@@ -874,6 +948,10 @@ class GameDetailPanel(QWidget):
 
         return row
 
+    def _open_wiki(self) -> None:
+        if self._game and self._game.wikipedia_url:
+            webbrowser.open(self._game.wikipedia_url)
+
     def _on_fav_clicked(self) -> None:
         if self._current_game_id:
             self.favorite_toggled.emit(self._current_game_id)
@@ -889,6 +967,7 @@ class GameDetailPanel(QWidget):
         self._title_label.setText("Select a game")
         self._year_genre_label.setText("")
         self._dev_pub_label.setText("")
+        self._wiki_label.hide()
         self._rating_label.setText("")
         self._emu_label.setText("")
         self._installed_label.setText("")
@@ -1008,8 +1087,10 @@ class GameDetailPanel(QWidget):
         self._fetch_phase_label.setText("")
         # Restore the install button to its pre-download state
         if self._game:
-            zip_present = getattr(self._game, "zip_present", True)
-            if not zip_present and not self._game.installed:
+            if bool(self._game.no_emulator_note) and not self._game.installed:
+                self._install_btn.setEnabled(False)
+                self._download_size_label.hide()
+            elif getattr(self._game, "zip_present", True) is False and not self._game.installed:
                 self._install_btn.setText("⬇  Download")
                 dl_size = getattr(self._game, "download_size_str", "")
                 if dl_size:

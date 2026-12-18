@@ -9,7 +9,7 @@ width is constrained and wrapping is triggered correctly.
 
 from __future__ import annotations
 
-from PyQt6.QtCore import Qt, QRect, QSize, QPoint
+from PyQt6.QtCore import QPoint, QRect, QSize, Qt
 from PyQt6.QtWidgets import QLayout, QLayoutItem, QSizePolicy, QWidgetItem
 
 
@@ -24,8 +24,9 @@ class FlowLayout(QLayout):
 
     # ── QLayout interface ─────────────────────────────────────────────────────
 
-    def addItem(self, item: QLayoutItem) -> None:
-        self._items.append(item)
+    def addItem(self, item: QLayoutItem | None) -> None:
+        if item is not None:  # QLayout contract allows nullptr
+            self._items.append(item)
 
     def count(self) -> int:
         return len(self._items)

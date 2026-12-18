@@ -39,9 +39,17 @@ class TorrentInfo:
     name: str
     files: list[TorrentFile]
 
-    def select_lite(self) -> list[int]:
-        """Return 1-based file indices for a Lite download."""
-        return [f.index for f in self.files if _is_lite(f.path.split("/"))]
+    def select_lite(self, collection) -> list[int]:
+        """Return 1-based file indices for a Lite download.
+
+        *collection* is a :class:`~core.collections.base.Collection` whose
+        ``is_lite_file`` method determines which entries belong to the Lite
+        subset.  The generic rule (used by eXoDOS, eXoWin3x, eXoScummVM,
+        eXoAppleIIGS) lives in :func:`default_is_lite`; the four remaining
+        collections override ``is_lite_file`` with per-collection exclusions.
+        """
+        is_lite = collection.is_lite_file
+        return [f.index for f in self.files if is_lite(f.path.split("/"))]
 
     def select_game(self, zip_filename: str) -> list[int]:
         """Return 1-based indices whose basename matches *zip_filename* (case-insensitive)."""
@@ -51,9 +59,9 @@ class TorrentInfo:
             if os.path.basename(f.path).lower() == target
         ]
 
-    def lite_size(self) -> int:
-        """Total byte size of the Lite subset."""
-        indices = set(self.select_lite())
+    def lite_size(self, collection) -> int:
+        """Total byte size of the Lite subset for *collection*."""
+        indices = set(self.select_lite(collection))
         return sum(f.size for f in self.files if f.index in indices)
 
     def total_size(self) -> int:
@@ -71,11 +79,19 @@ _CONTENT_WINDOWS_ONLY = frozenset({"LaunchBox.zip"})
 _CONTENT_EXCLUDED_DIRS = frozenset({"GameData", "Dependencies"})
 
 
-def _is_lite(parts: list[str]) -> bool:
+def default_is_lite(
+    parts: list[str],
+    exclude_dirs: frozenset[str] = _CONTENT_EXCLUDED_DIRS,
+    exclude_files: frozenset[str] = _CONTENT_WINDOWS_ONLY,
+) -> bool:
     """Return True if this torrent entry belongs to the Lite download subset.
 
     Only evaluates torrent-level paths (e.g. ``Content/IFBooks.zip``).
     Has no visibility into the contents of ZIP files.
+
+    *exclude_dirs* and *exclude_files* are the per-collection overrides for
+    ``Content/`` second-level entries.  The defaults match the generic rule
+    used by eXoDOS, eXoWin3x, eXoScummVM, and eXoAppleIIGS.
     """
     if not parts:
         return False
@@ -97,17 +113,15 @@ def _is_lite(parts: list[str]) -> bool:
             return False  # bare "Content" placeholder
         second = parts[1]
         # Subdirectories with per-game or Windows-only content.
-        if second in _CONTENT_EXCLUDED_DIRS:
+        if second in exclude_dirs:
             return False
         # Windows-only top-level Content entries.
-        if second in _CONTENT_WINDOWS_ONLY:
+        if second in exclude_files:
             return False
         # Zero-byte placeholder files have no file extension.
-        if "." not in second:
-            return False
         # Everything else in Content/ is Lite (metadata, books, magazines,
         # soundtracks, videos, catalogues, …).
-        return True
+        return "." in second
 
     # Root-level files: manuals, readmes, catalogues, version markers.
     # .bat/.exe already excluded above.

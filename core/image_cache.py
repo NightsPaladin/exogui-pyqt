@@ -15,11 +15,11 @@ import hashlib
 import os
 import subprocess
 from collections import OrderedDict
-from typing import Callable, Optional
+from collections.abc import Callable
+from typing import Optional
 
-from PyQt6.QtCore import QObject, QRunnable, QThreadPool, Qt, pyqtSignal, pyqtSlot
+from PyQt6.QtCore import QObject, QRunnable, Qt, QThreadPool, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QPixmap
-
 
 # Disk cache directory for extracted video thumbnails
 _THUMB_CACHE_DIR = os.path.expanduser("~/.cache/exogui/thumbs")
@@ -93,13 +93,15 @@ class ImageCache(QObject):
         self._cache: OrderedDict[str, QPixmap] = OrderedDict()
         self._in_flight: set[str] = set()
         self._callbacks: dict[str, list[Callable]] = {}
-        self._pool = QThreadPool.globalInstance()
+        pool = QThreadPool.globalInstance()
+        assert pool is not None  # Qt always provides the global pool; narrows the Optional stub type
+        self._pool = pool
         self.image_ready.connect(self._on_loaded)
 
     # ── public ────────────────────────────────────────────────────────────────
 
-    def get(self, path: str, callback: Optional[Callable[[str, QPixmap], None]] = None,
-            scaled_to: Optional[tuple[int, int]] = None) -> Optional[QPixmap]:
+    def get(self, path: str, callback: Callable[[str, QPixmap], None] | None = None,
+            scaled_to: tuple[int, int] | None = None) -> QPixmap | None:
         """
         Return a QPixmap for *path* if already cached, else schedule a load.
         *callback* is called with (path, pixmap) on the main thread when ready.
@@ -121,7 +123,7 @@ class ImageCache(QObject):
             self._in_flight.add(cache_key)
             signals = _LoadSignals()
             signals.loaded.connect(
-                lambda p, pm, key=cache_key, s=scaled_to: self._on_raw_loaded(key, pm, s)
+                lambda _p, pm, key=cache_key, s=scaled_to: self._on_raw_loaded(key, pm, s)
             )
             worker = _LoadWorker(path, signals)
             self._pool.start(worker)
@@ -129,8 +131,8 @@ class ImageCache(QObject):
         return None
 
     def get_video_thumb(self, video_path: str,
-                        callback: Optional[Callable[[str, QPixmap], None]] = None,
-                        scaled_to: Optional[tuple[int, int]] = None) -> Optional[QPixmap]:
+                        callback: Callable[[str, QPixmap], None] | None = None,
+                        scaled_to: tuple[int, int] | None = None) -> QPixmap | None:
         """
         Return a thumbnail QPixmap for *video_path*.
 
@@ -160,14 +162,14 @@ class ImageCache(QObject):
             if os.path.exists(thumb_path):
                 # PNG already on disk — just load it
                 signals.loaded.connect(
-                    lambda p, pm, key=cache_key, s=scaled_to:
+                    lambda _p, pm, key=cache_key, s=scaled_to:
                         self._on_raw_loaded(key, pm, s)
                 )
-                worker = _LoadWorker(thumb_path, signals)
+                worker: QRunnable = _LoadWorker(thumb_path, signals)
             else:
                 # Need to extract via ffmpeg first
                 signals.loaded.connect(
-                    lambda p, pm, key=cache_key, s=scaled_to:
+                    lambda _p, pm, key=cache_key, s=scaled_to:
                         self._on_raw_loaded(key, pm, s)
                 )
                 worker = _VideoThumbWorker(video_path, thumb_path, signals)
@@ -188,7 +190,7 @@ class ImageCache(QObject):
     # ── private ───────────────────────────────────────────────────────────────
 
     def _on_raw_loaded(self, cache_key: str, pm: QPixmap,
-                       scaled_to: Optional[tuple[int, int]]) -> None:
+                       scaled_to: tuple[int, int] | None) -> None:
         if scaled_to and not pm.isNull():
             pm = pm.scaled(scaled_to[0], scaled_to[1],
                            Qt.AspectRatioMode.KeepAspectRatio,

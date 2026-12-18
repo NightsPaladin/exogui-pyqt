@@ -96,21 +96,33 @@ def _install_qt_message_handler() -> None:
     fires on every model reset in QTreeView on macOS.  In debug mode every
     Qt message is forwarded to stderr via the standard [DEBUG] prefix.
     """
-    from PyQt6.QtCore import qInstallMessageHandler, QtMsgType
+    from PyQt6.QtCore import QMessageLogContext, QtMsgType, qInstallMessageHandler
+
     import core.debug as _dbg
 
-    _QT_SHOW = {QtMsgType.QtWarningMsg, QtMsgType.QtCriticalMsg, QtMsgType.QtFatalMsg}
+    _qt_show = {QtMsgType.QtWarningMsg, QtMsgType.QtCriticalMsg, QtMsgType.QtFatalMsg}
 
-    def _handler(msg_type: QtMsgType, context, message: str) -> None:
-        # Qt passes the bare message text; the "qt.accessibility.table:" prefix
-        # seen on stderr is added by Qt's *default* handler, not present in
-        # `message` itself.  The category lives on `context.category` instead.
-        cat = getattr(context, 'category', '') or ''
-        if _dbg.DEBUG:
-            prefix = f"[Qt/{cat}]" if cat else "[Qt]"
-            print(f"{prefix} {message}", file=sys.stderr)
-        elif msg_type in _QT_SHOW and not cat.startswith('qt.accessibility'):
-            print(message, file=sys.stderr)
+    def _handler(msg_type: QtMsgType, context: QMessageLogContext, message: str | None) -> None:
+        # PyQt calls qFatal() — i.e. abort()s the whole app — if this callback
+        # raises or returns anything other than None (qtcore_MessageHandler
+        # feeds handler failures to pyqt6_err_print → qFatal).  The body is
+        # therefore infallible by construction.
+        try:
+            # Qt passes the bare message text; the "qt.accessibility.table:"
+            # prefix seen on stderr is added by Qt's *default* handler, not
+            # present in `message` itself.  The category lives on
+            # `context.category` instead; it is normally str but can be None
+            # or bytes depending on the message.
+            cat = getattr(context, 'category', None) or b''
+            if isinstance(cat, bytes):
+                cat = cat.decode('utf-8', 'replace')
+            if _dbg.DEBUG:
+                prefix = f"[Qt/{cat}]" if cat else "[Qt]"
+                print(f"{prefix} {message}", file=sys.stderr)
+            elif msg_type in _qt_show and not cat.startswith('qt.accessibility'):
+                print(message, file=sys.stderr)
+        except BaseException:
+            pass
 
     qInstallMessageHandler(_handler)
 
@@ -170,8 +182,8 @@ def main() -> None:
 
     # Import Qt here so errors are more readable if PyQt6 is missing
     try:
-        from PyQt6.QtWidgets import QApplication
         from PyQt6.QtCore import QTimer
+        from PyQt6.QtWidgets import QApplication
     except ImportError:
         print("ERROR: PyQt6 is not installed.", file=sys.stderr)
         print("  Install it with:  pip3 install PyQt6", file=sys.stderr)
@@ -181,8 +193,16 @@ def main() -> None:
     # behind --debug; suppress harmless noise in normal mode.
     _install_qt_message_handler()
 
-    from gui.main_window import MainWindow, APP_NAME, APP_VERSION
     from gui.app_icon import make_app_icon
+    from gui.main_window import APP_NAME, APP_VERSION, MainWindow
+
+    # UI scale must be exported before Qt platform init — Qt reads
+    # QT_SCALE_FACTOR exactly once (see gui/ui_scale.py). An explicitly
+    # exported QT_SCALE_FACTOR in the shell still wins.
+    from gui.ui_scale import env_factor
+    _scale = env_factor()
+    if _scale is not None:
+        os.environ.setdefault("QT_SCALE_FACTOR", f"{_scale:g}")
 
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
@@ -209,6 +229,7 @@ def main() -> None:
 
     if _reset_pin:
         from PyQt6.QtCore import QSettings
+
         from gui.pin_dialog import clear_pin
         _s = QSettings(
             os.path.join(os.path.dirname(os.path.abspath(__file__)), "exogui.ini"),

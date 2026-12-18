@@ -7,6 +7,7 @@ import io
 import json
 import os
 import random
+import sys
 import tempfile
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -28,9 +29,8 @@ from gui import themes
 from gui.app_icon import make_app_pixmap
 from gui.game_detail import GameDetailPanel
 from gui.game_list import GameListPanel
-from gui.main_window import APP_NAME, SettingsDialog, WINDOW_H, WINDOW_W
+from gui.main_window import APP_NAME, WINDOW_H, WINDOW_W, SettingsDialog
 from gui.pin_dialog import PinEntryDialog, PinSetupDialog, set_pin
-
 
 REPO_ROOT = Path(__file__).resolve().parent
 SCREENSHOTS_DIR = REPO_ROOT / "screenshots"

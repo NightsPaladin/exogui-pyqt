@@ -78,8 +78,9 @@ else:
                 check=True, capture_output=True,
             )
             with open(tmp, "rb") as fh:
-                data = plistlib.load(fh)
-            return data.get("AppleSymbolicHotKeys", {})
+                data: dict = plistlib.load(fh)
+            hotkeys = data.get("AppleSymbolicHotKeys", {})
+            return hotkeys if isinstance(hotkeys, dict) else {}
         finally:
             os.unlink(tmp)
 

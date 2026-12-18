@@ -23,7 +23,6 @@ import sys
 from dataclasses import dataclass, field
 from typing import Optional
 
-
 # ── data types ────────────────────────────────────────────────────────────────
 
 @dataclass
@@ -89,7 +88,7 @@ def load_index(index_path: str) -> dict[str, GameEntry]:
     media: dict[str, tuple[int, str, int]] = {}
 
     try:
-        with open(index_path, "r", errors="replace") as fh:
+        with open(index_path, errors="replace") as fh:
             for raw in fh:
                 line = raw.strip()
                 if not line:
@@ -138,14 +137,14 @@ def load_index(index_path: str) -> dict[str, GameEntry]:
     return result
 
 
-def lookup_game(gamename: str, index: dict[str, GameEntry]) -> Optional[GameEntry]:
+def lookup_game(gamename: str, index: dict[str, GameEntry]) -> GameEntry | None:
     """Look up *gamename* in a pre-loaded index dict."""
     return index.get(gamename)
 
 
 # ── aria2c detection ──────────────────────────────────────────────────────────
 
-def find_aria2c() -> Optional[str]:
+def find_aria2c() -> str | None:
     """
     Return the aria2c command string for the current platform, or None.
 

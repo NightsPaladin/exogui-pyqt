@@ -8,28 +8,111 @@ import os
 from typing import Optional
 
 from PyQt6.QtCore import (
-    Qt, QSortFilterProxyModel, QModelIndex, pyqtSignal,
-    QAbstractTableModel, QVariant, QSize, QRect, QItemSelectionModel, QTimer,
+    QAbstractTableModel,
+    QItemSelectionModel,
+    QModelIndex,
+    QRect,
+    QSize,
+    QSortFilterProxyModel,
+    Qt,
+    QTimer,
+    QVariant,
+    pyqtSignal,
 )
-from PyQt6.QtGui import QPixmap, QColor, QPainter, QFont, QPalette, QPen
+from PyQt6.QtGui import QColor, QFont, QPainter, QPalette, QPen, QPixmap
 from PyQt6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLineEdit,
-    QListView, QComboBox, QLabel,
-    QStyledItemDelegate, QStyleOptionViewItem, QStyle,
-    QFrame, QStackedWidget, QPushButton,
-    QTreeView, QHeaderView, QAbstractItemView,
+    QAbstractItemView,
+    QComboBox,
+    QFrame,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QListView,
+    QPushButton,
+    QStackedWidget,
+    QStyle,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
+    QTreeView,
+    QVBoxLayout,
+    QWidget,
 )
 
 from core.game_library import Game, GameLibrary
 from core.image_cache import ImageCache
 from gui import themes
 
-
 THUMB_W, THUMB_H = 60, 80
 ROW_HEIGHT = 90
 PLACEHOLDER_COLOR = QColor("#2a2a3a")   # fallback image bg — fixed
 INSTALLED_DOT     = QColor("#4caf50")
 NOT_INSTALLED_DOT = QColor("#666666")
+
+
+# ── combo popup hover highlight ────────────────────────────────────────────────
+
+class _HoverCombo(QComboBox):
+    """QComboBox whose popup rows highlight on mouse-over.
+
+    On macOS the popup is a child frame (not a real top-level window), so Qt's
+    stylesheet :hover rules never fire on the dropdown rows.  We work around
+    this by installing an event filter on the popup viewport that tracks the
+    hovered row and triggers a repaint; the hover background is painted by
+    GameItemDelegate (which is installed on the popup view by _make_filter_combo).
+    """
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._hover_row = -1
+        self._hover_delegate: _HoverComboDelegate | None = None  # set by GameListPanel._make_filter_combo
+        view = self.view()
+        if view is None:  # QComboBox.view() is Optional in the stubs, never None at runtime
+            return
+        view.installEventFilter(self)
+        view.viewport().installEventFilter(self)
+
+    def eventFilter(self, obj, event) -> bool:
+        et = event.type()
+        view = self.view()
+        if view is not None and et in (event.Type.MouseMove, event.Type.Leave) and obj in (view, view.viewport()):
+            if et == event.Type.MouseMove:
+                idx = view.indexAt(event.position().toPoint())
+                new = idx.row() if idx.isValid() else -1
+            else:
+                new = -1
+            if new != self._hover_row:
+                self._hover_row = new
+                vp = view.viewport()
+                if vp is not None:
+                    vp.update()
+        return super().eventFilter(obj, event)
+
+
+class _HoverComboDelegate(QStyledItemDelegate):
+    """Delegate for _HoverCombo popups: paints a hover highlight on the row
+    under the mouse (tracked by _HoverCombo._hover_row) plus the normal
+    selection highlight.  The combo's stylesheet handles the base background
+    and text colour; this delegate only adds the hover fill."""
+
+    def paint(self, painter: QPainter | None, option: QStyleOptionViewItem,
+              index: QModelIndex) -> None:
+        hover_row = -1
+        w = option.widget
+        if isinstance(w, QAbstractItemView):
+            p = w.parentWidget()
+            while p is not None:
+                if isinstance(p, _HoverCombo):
+                    hover_row = p._hover_row
+                    break
+                p = p.parentWidget()
+        if hover_row == index.row():
+            assert painter is not None
+            painter.save()
+            painter.fillRect(option.rect, QColor(themes.current().selection_bg))
+            painter.restore()
+        super().paint(painter, option, index)
+
 
 # Grid view dimensions
 # TODO: future — expose these as user-adjustable zoom level (like the reference eXoGUI's
@@ -134,9 +217,9 @@ class GameListModel(QAbstractTableModel):
 
     def headerData(self, section: int, orientation: Qt.Orientation,
                    role: int = Qt.ItemDataRole.DisplayRole):
-        if orientation == Qt.Orientation.Horizontal and role == Qt.ItemDataRole.DisplayRole:
-            if 0 <= section < len(self._HEADERS):
-                return self._HEADERS[section]
+        if (orientation == Qt.Orientation.Horizontal and role == Qt.ItemDataRole.DisplayRole
+                and 0 <= section < len(self._HEADERS)):
+            return self._HEADERS[section]
         return QVariant()
 
     def data(self, index: QModelIndex, role: int = Qt.ItemDataRole.DisplayRole):
@@ -155,7 +238,7 @@ class GameListModel(QAbstractTableModel):
             return self._dot_installed if game.installed else self._dot_not_installed
         return QVariant()
 
-    def game_at(self, row: int) -> Optional[Game]:
+    def game_at(self, row: int) -> Game | None:
         if 0 <= row < len(self._games):
             return self._games[row]
         return None
@@ -172,10 +255,10 @@ class GameItemDelegate(QStyledItemDelegate):
         self._placeholder = self._make_placeholder(fallback_path)
         # Pre-create fonts once to avoid per-paint allocation
         self._title_font = QFont()
-        self._title_font.setPointSize(11)
+        self._title_font.setPointSize(12)
         self._title_font.setBold(True)
         self._meta_font = QFont()
-        self._meta_font.setPointSize(9)
+        self._meta_font.setPointSize(10)
 
     def _make_placeholder(self, fallback_path: str) -> QPixmap:
         pm = QPixmap(fallback_path)
@@ -190,7 +273,7 @@ class GameItemDelegate(QStyledItemDelegate):
               index: QModelIndex) -> None:
         if painter is None:
             return
-        game: Optional[Game] = index.data(GameListModel.GAME_ROLE)
+        game: Game | None = index.data(GameListModel.GAME_ROLE)
         if not game:
             super().paint(painter, option, index)
             return
@@ -198,7 +281,7 @@ class GameItemDelegate(QStyledItemDelegate):
         painter.save()
         rect = option.rect
         pal  = option.palette
-        R, G = QPalette.ColorRole, QPalette.ColorGroup
+        R, G = QPalette.ColorRole, QPalette.ColorGroup  # noqa: N806 — short aliases, used repeatedly below
         is_sel = bool(option.state & QStyle.StateFlag.State_Selected)
 
         # Background
@@ -244,25 +327,32 @@ class GameItemDelegate(QStyledItemDelegate):
                          Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                          game.title)
 
-        # Warning indicator for games with limited platform support
-        if game.compat_note:
-            painter.setFont(self._meta_font)
-            painter.setPen(QColor("#ffcc44"))
-            painter.drawText(text_x, text_top + 20, text_w, 14,
-                             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                             "⚠ Limited platform support")
-
+        # Line 2 — meta (year · genre). Always the second line, below the title.
         painter.setFont(self._meta_font)
         painter.setPen(fg_secondary)
         meta = " · ".join(filter(None, [game.display_year, game.first_genre]))
-        meta_offset = 36 if game.compat_note else 22
-        painter.drawText(text_x, text_top + meta_offset, text_w, 18,
+        painter.drawText(text_x, text_top + 22, text_w, 18,
                          Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, meta)
 
-        emu_text = game.emulator_display
-        painter.drawText(text_x, text_top + meta_offset + 18, text_w, 16,
-                         Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                         emu_text)
+        # Line 3 — emulator (or a warning badge in its place for limited /
+        # no-support games).  Kept on the third line so the title/meta layout
+        # is identical whether or not a badge is shown.
+        painter.setFont(self._meta_font)
+        if game.no_emulator_note:
+            painter.setPen(QColor("#ff8a65"))
+            painter.drawText(text_x, text_top + 40, text_w, 16,
+                             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                             "⚠ No macOS emulator")
+        elif game.compat_note:
+            painter.setPen(QColor("#ffcc44"))
+            painter.drawText(text_x, text_top + 40, text_w, 16,
+                             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                             "⚠ Limited platform support")
+        else:
+            painter.setPen(fg_secondary)
+            painter.drawText(text_x, text_top + 40, text_w, 16,
+                             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                             game.emulator_display)
 
         # Installed indicator dot
         dot_color = INSTALLED_DOT if game.installed else NOT_INSTALLED_DOT
@@ -335,7 +425,7 @@ class GridItemDelegate(QStyledItemDelegate):
         self._cache = image_cache
         self._placeholder = self._make_placeholder(fallback_path)
         self._title_font = QFont()
-        self._title_font.setPointSize(11)
+        self._title_font.setPointSize(12)
 
     def _make_placeholder(self, fallback_path: str) -> QPixmap:
         pm = QPixmap(fallback_path)
@@ -350,7 +440,7 @@ class GridItemDelegate(QStyledItemDelegate):
               index: QModelIndex) -> None:
         if painter is None:
             return
-        game: Optional[Game] = index.data(GameListModel.GAME_ROLE)
+        game: Game | None = index.data(GameListModel.GAME_ROLE)
         if not game:
             super().paint(painter, option, index)
             return
@@ -358,7 +448,7 @@ class GridItemDelegate(QStyledItemDelegate):
         painter.save()
         rect = option.rect
         pal  = option.palette
-        R, G = QPalette.ColorRole, QPalette.ColorGroup
+        R, G = QPalette.ColorRole, QPalette.ColorGroup  # noqa: N806 — short aliases, used repeatedly below
         is_sel = bool(option.state & QStyle.StateFlag.State_Selected)
 
         # ── Background ───────────────────────────────────────────────────────
@@ -508,13 +598,10 @@ class GameFilterProxyModel(QSortFilterProxyModel):
             return False
         if self._play_mode_filter and self._play_mode_filter not in game.play_mode.lower():
             return False
-        if self._preset_field:
-            if self._preset_field == "series":
-                if self._preset_value.lower() not in game.series.lower():
-                    return False
-            elif self._preset_field == "source":
-                if game.source != self._preset_value:
-                    return False
+        if self._preset_field == "series" and self._preset_value.lower() not in game.series.lower():
+            return False
+        if self._preset_field == "source" and game.source != self._preset_value:
+            return False
         # Text filter from parent (covers Title, Year, Dev, Pub, Genre columns)
         if not super().filterAcceptsRow(source_row, source_parent):
             # Also check series, which is not a display column
@@ -597,7 +684,7 @@ class GameListPanel(QWidget):
         layout.addLayout(search_row)
 
         # ── Preset categories ──────────────────────────────────────────────
-        self._preset_combo = QComboBox()
+        self._preset_combo = self._make_filter_combo()
         self._preset_combo.addItems([name for name, _, _ in PRESETS])
         self._preset_combo.currentTextChanged.connect(self._on_preset_filter)
         self._preset_combo.setToolTip("Filter by preset category")
@@ -610,13 +697,13 @@ class GameListPanel(QWidget):
 
         # ── Genre + Year ───────────────────────────────────────────────────
         row1 = QHBoxLayout()
-        self._genre_combo = QComboBox()
+        self._genre_combo = self._make_filter_combo()
         self._genre_combo.addItem("All genres")
         self._genre_combo.currentTextChanged.connect(self._on_genre_filter)
         self._genre_combo.setToolTip("Filter by genre")
         row1.addWidget(self._genre_combo, 3)
 
-        self._year_combo = QComboBox()
+        self._year_combo = self._make_filter_combo()
         self._year_combo.addItem("All years")
         self._year_combo.currentTextChanged.connect(self._on_year_filter)
         self._year_combo.setToolTip("Filter by release year")
@@ -625,13 +712,13 @@ class GameListPanel(QWidget):
 
         # ── Rating + Play Mode ─────────────────────────────────────────────
         row2 = QHBoxLayout()
-        self._rating_combo = QComboBox()
+        self._rating_combo = self._make_filter_combo()
         self._rating_combo.addItem("All ratings")
         self._rating_combo.currentTextChanged.connect(self._on_rating_filter)
         self._rating_combo.setToolTip("Filter by age rating (ESRB-style)")
         row2.addWidget(self._rating_combo, 3)
 
-        self._play_mode_combo = QComboBox()
+        self._play_mode_combo = self._make_filter_combo()
         self._play_mode_combo.addItem("All modes")
         self._play_mode_combo.currentTextChanged.connect(self._on_play_mode_filter)
         self._play_mode_combo.setToolTip("Filter by play mode")
@@ -643,11 +730,13 @@ class GameListPanel(QWidget):
         self._show_label = QLabel("Show:")
         self._show_label.setStyleSheet("font-size:11px;")
         row3.addWidget(self._show_label)
-        self._installed_combo = QComboBox()
+        self._installed_combo = self._make_filter_combo()
         self._installed_combo.addItems(["All games", "Installed only", "Favorites only"])
         self._installed_combo.currentIndexChanged.connect(self._on_installed_filter)
         row3.addWidget(self._installed_combo, 1)
         layout.addLayout(row3)
+
+        # (hover-highlight wiring lives in _make_filter_combo)
 
         # Count label
         self._count_label = QLabel()
@@ -719,7 +808,7 @@ class GameListPanel(QWidget):
         list_qss = (
             f"QListView {{ background:{t.bg_panel}; border:none; outline:none; }}"
             f"QScrollBar:vertical {{ background:{t.bg_panel}; width:8px; border:none; }}"
-            f"QScrollBar::handle:vertical {{ background:{t.handle}; border-radius:4px;"
+            f"QScrollBar::handle:vertical {{ background:{t.accent}; border-radius:4px;"
             f"min-height:20px; }}"
             "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height:0; }"
         )
@@ -736,10 +825,10 @@ class GameListPanel(QWidget):
                 f" border:none; border-bottom:1px solid {t.border};"
                 f" padding:3px 4px; font-size:9pt; font-weight:bold; }}"
                 f"QScrollBar:vertical {{ background:{t.bg_panel}; width:8px; border:none; }}"
-                f"QScrollBar::handle:vertical {{ background:{t.handle}; border-radius:4px; min-height:20px; }}"
+                f"QScrollBar::handle:vertical {{ background:{t.accent}; border-radius:4px; min-height:20px; }}"
                 "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height:0; }"
                 f"QScrollBar:horizontal {{ background:{t.bg_panel}; height:8px; border:none; }}"
-                f"QScrollBar::handle:horizontal {{ background:{t.handle}; border-radius:4px; min-width:20px; }}"
+                f"QScrollBar::handle:horizontal {{ background:{t.accent}; border-radius:4px; min-width:20px; }}"
                 "QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width:0; }"
             )
             for child in table_container.findChildren(QTreeView):
@@ -750,9 +839,8 @@ class GameListPanel(QWidget):
             vp.update()
         if vp := self._grid_view.viewport():
             vp.update()
-        if self._table_view:
-            if vp := self._table_view.viewport():
-                vp.update()
+        if self._table_view and (vp := self._table_view.viewport()):
+            vp.update()
 
     @staticmethod
     def _combo_style(t=None) -> str:
@@ -763,8 +851,18 @@ class GameListPanel(QWidget):
             f"QComboBox {{ background:{t.bg_input}; color:{t.text_hi}; border:1px solid {t.border};"
             f"border-radius:4px; padding:3px 6px; font-size:11px; }}"
             f"QComboBox::drop-down {{ border:none; }}"
-            f"QComboBox QAbstractItemView {{ background:{t.bg_input}; color:{t.text_hi}; }}"
+            f"QComboBox QAbstractItemView {{ background:{t.bg_input}; color:{t.text_hi};"
+            f"selection-background-color:{t.selection_bg}; selection-color:{t.text_on_accent}; }}"
         )
+
+    def _make_filter_combo(self) -> QComboBox:
+        """Create a filter combo with mouse-hover highlighting on its popup rows."""
+        combo = _HoverCombo()
+        combo._hover_delegate = _HoverComboDelegate()  # keep a ref; Qt drops it otherwise
+        popup = combo.view()
+        if popup is not None:
+            popup.setItemDelegate(combo._hover_delegate)
+        return combo
 
     # ── view builders ────────────────────────────────────────────────────────
 
@@ -917,7 +1015,9 @@ class GameListPanel(QWidget):
 
     def _on_image_ready(self, _path: str, _pm: QPixmap) -> None:
         views = [self._list_view, self._grid_view, self._table_view]
-        views[self._view_stack.currentIndex()].viewport().update()
+        view = views[self._view_stack.currentIndex()]
+        if view and (vp := view.viewport()):
+            vp.update()
 
     # ── public ────────────────────────────────────────────────────────────────
 

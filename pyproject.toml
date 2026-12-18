@@ -1,0 +1,42 @@
+[project]
+name = "exogui"
+version = "0.3.0"
+requires-python = ">=3.10"
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-qt>=4.0",
+    "mypy>=1.10",
+    "ruff>=0.4",
+    "types-pyqt6>=6.7",
+    "pillow>=10",  # generate_screenshots.py only
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+qt_api = "pyqt6"
+
+[tool.mypy]
+python_version = "3.10"
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = false
+ignore_missing_imports = true
+exclude = ["tests/fixtures"]
+
+[tool.ruff]
+line-length = 120
+extend-exclude = ["._*", ".mypy_cache", ".pytest_cache", ".ruff_cache"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "UP", "B", "A", "C4", "SIM", "ARG"]
+# N802: Qt overrides (paintEvent, sizeHint, ...) must stay camelCase
+ignore = ["E501", "F401", "F403", "N802"]
+
+[tool.ruff.lint.per-file-ignores]
+# Qt model/delegate override signatures require the unused args and QModelIndex() defaults
+"gui/game_list.py" = ["ARG002", "B008"]
+# pytest fixture args (qapp, parametrize) must stay in the signature even when unused
+"tests/*" = ["ARG001", "ARG002"]

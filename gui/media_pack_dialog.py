@@ -13,13 +13,24 @@ import os
 
 from PyQt6.QtCore import Qt, QThreadPool, pyqtSlot
 from PyQt6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QLineEdit, QFileDialog, QProgressBar, QScrollArea,
-    QWidget, QComboBox, QDialogButtonBox, QFrame,
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QFileDialog,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QProgressBar,
+    QPushButton,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
 )
 
+from core.collections import get_project
+from core.launcher import LiteDownloadSignals, LiteDownloadTask
 from core.torrent import parse as parse_torrent
-from core.launcher import LiteDownloadTask, LiteDownloadSignals
 
 
 def _fmt(n: int) -> str:
@@ -58,6 +69,7 @@ class MediaPackImportDialog(QDialog):
         self._collections = collections
         self._task: LiteDownloadTask | None = None
         self._signals: LiteDownloadSignals | None = None
+        self._current_pid: str = ""
 
         self._build_ui(default_id)
 
@@ -92,6 +104,8 @@ class MediaPackImportDialog(QDialog):
                  if pid == default_id), 0
             )
             self._col_combo.setCurrentIndex(idx)
+        self._col_combo.currentIndexChanged.connect(self._on_collection_changed)
+        self._current_pid = self._col_combo.currentData()
         col_row.addWidget(self._col_combo, 1)
         root_layout.addLayout(col_row)
 
@@ -149,6 +163,13 @@ class MediaPackImportDialog(QDialog):
 
     # ── slots ─────────────────────────────────────────────────────────────────
 
+    def _on_collection_changed(self, index: int) -> None:
+        if index < 0 or index >= len(self._collections):
+            return
+        self._current_pid = self._collections[index][1]
+        if self._torrent_edit.text():
+            self._refresh_torrent_info(self._torrent_edit.text())
+
     def _on_browse(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
             self, "Select Media Pack Torrent",
@@ -163,8 +184,9 @@ class MediaPackImportDialog(QDialog):
         # Clear old file list
         while self._file_list_layout.count():
             item = self._file_list_layout.takeAt(0)
-            if item and item.widget():
-                item.widget().deleteLater()
+            widget = item.widget() if item else None
+            if widget:
+                widget.deleteLater()
 
         try:
             info = parse_torrent(path)
@@ -173,7 +195,8 @@ class MediaPackImportDialog(QDialog):
             self._download_btn.setEnabled(False)
             return
 
-        lite_set = set(info.select_lite())
+        collection = get_project(self._current_pid)
+        lite_set = set(info.select_lite(collection))
         lite_files = [f for f in info.files if f.index in lite_set]
         total_size = sum(f.size for f in lite_files)
 
@@ -205,8 +228,11 @@ class MediaPackImportDialog(QDialog):
             torrent_path=torrent_path,
             collection_root=collection_root,
             signals=self._signals,
+            collection=get_project(self._current_pid),
         )
-        QThreadPool.globalInstance().start(self._task)
+        pool = QThreadPool.globalInstance()
+        assert pool is not None  # Qt always provides the global pool; narrows the Optional stub type
+        pool.start(self._task)
 
         # Switch to downloading state
         self._browse_btn.setEnabled(False)

@@ -28,3 +28,9 @@ env/
 
 # eXoGUI runtime — never commit these
 *.log
+
+exogui.ini
+mt32-override.conf
+.cache/
+.opencode/
+.claude/
